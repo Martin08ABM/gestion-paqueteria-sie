@@ -3,14 +3,29 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { auth } from "../lib/auth";
 
+function safeAuthErrorDetails(value: unknown) {
+  if (!value || typeof value !== "object") return { code: "unknown", upstreamCode: "unknown", status: null };
+  const error = value as Record<string, unknown>;
+  const upstream = error.error && typeof error.error === "object" ? error.error as Record<string, unknown> : {};
+  const safeCode = (candidate: unknown) => typeof candidate === "string" && /^[a-zA-Z0-9_.-]{1,80}$/.test(candidate) ? candidate : "unknown";
+  const status = typeof error.status === "number" ? error.status : typeof upstream.status === "number" ? upstream.status : null;
+  return { code: safeCode(error.code), upstreamCode: safeCode(upstream.code), status };
+}
+
 export async function signIn(_previous: string, form: FormData): Promise<string> {
   const email = form.get("email");
   const password = form.get("password");
   if (typeof email !== "string" || typeof password !== "string" || !email || !password) return "Introduce tu correo y contraseña.";
   try {
     const result = await auth().signIn.email({ email: email.trim(), password });
-    if (result.error) return "No se ha podido iniciar sesión. Comprueba tus credenciales.";
-  } catch { return "No se ha podido conectar con el servicio de acceso."; }
+    if (result.error) {
+      console.error("Neon Auth sign-in rejected.", safeAuthErrorDetails(result.error));
+      return "No se ha podido iniciar sesión. Comprueba tus credenciales.";
+    }
+  } catch (error) {
+    console.error("Neon Auth sign-in request could not be completed.", safeAuthErrorDetails(error));
+    return "No se ha podido conectar con el servicio de acceso.";
+  }
   redirect("/");
 }
 export async function signOut() {
@@ -36,12 +51,12 @@ export async function requestPasswordReset(_previous: string, form: FormData): P
     const redirectTo = new URL("/login/reset-password", origin.origin).toString();
     const result = await auth().requestPasswordReset({ email, redirectTo });
     if (result.error) {
-      console.error("Neon Auth password-reset request failed.");
+      console.error("Neon Auth password-reset request failed.", safeAuthErrorDetails(result.error));
       return "!El servicio de recuperación no está disponible ahora. Contacta con el administrador de la aplicación.";
     }
     return "Si existe una cuenta con ese correo, recibirás instrucciones para restablecer la contraseña. Revisa también el correo no deseado.";
-  } catch {
-    console.error("Neon Auth password-reset request could not be completed.");
+  } catch (error) {
+    console.error("Neon Auth password-reset request could not be completed.", safeAuthErrorDetails(error));
     return "!El servicio de recuperación no está disponible ahora. Contacta con el administrador de la aplicación.";
   }
 }
