@@ -4,12 +4,20 @@ import { headers } from "next/headers";
 import { auth } from "../lib/auth";
 
 function safeAuthErrorDetails(value: unknown) {
-  if (!value || typeof value !== "object") return { code: "unknown", upstreamCode: "unknown", status: null };
+  const safeMessage = (candidate: unknown) => typeof candidate === "string"
+    ? candidate.replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[email]").replace(/https?:\/\/\S+/gi, "[url]").slice(0, 180)
+    : "unknown";
+  let authTarget = "invalid-or-missing";
+  try {
+    const url = new URL(process.env.NEON_AUTH_BASE_URL || "");
+    authTarget = `${url.host}${url.pathname}`;
+  } catch { /* No registrar el valor original de la variable. */ }
+  if (!value || typeof value !== "object") return { code: "unknown", upstreamCode: "unknown", status: null, message: "unknown", upstreamMessage: "unknown", authTarget };
   const error = value as Record<string, unknown>;
   const upstream = error.error && typeof error.error === "object" ? error.error as Record<string, unknown> : {};
   const safeCode = (candidate: unknown) => typeof candidate === "string" && /^[a-zA-Z0-9_.-]{1,80}$/.test(candidate) ? candidate : "unknown";
   const status = typeof error.status === "number" ? error.status : typeof upstream.status === "number" ? upstream.status : null;
-  return { code: safeCode(error.code), upstreamCode: safeCode(upstream.code), status };
+  return { code: safeCode(error.code), upstreamCode: safeCode(upstream.code), status, message: safeMessage(error.message), upstreamMessage: safeMessage(upstream.message), authTarget };
 }
 
 export async function signIn(_previous: string, form: FormData): Promise<string> {
