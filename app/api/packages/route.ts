@@ -1,0 +1,85 @@
+import { authorizedUser, database } from "../../lib/auth";
+import { deletePackagePhoto, uploadPackagePhoto } from "../../lib/object-storage";
+import { randomUUID } from "node:crypto";
+import { getOptionalLabelImage, readBoundedMultipartFormData, UploadTooLargeError } from "../analyze-label/upload.mjs";
+
+const types = ["", "Caja", "Sobre", "Palé", "Otro"];
+const categories = ["", "SWAP", "Reparación", "Pedido", "Devolución", "Otra"];
+const labels: Record<string, string> = { carrier: "transportista", sender: "remitente", tracking: "número de seguimiento", type: "tipo de bulto", category: "categoría", reference: "referencia", recipient: "destinatario", notes: "observaciones" };
+const keys = Object.keys(labels);
+
+function validate(input: unknown): { values?: Record<string, string>; error?: string } {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "Los datos del paquete no son válidos." };
+  const data = input as Record<string, unknown>;
+  const values: Record<string, string> = {};
+  for (const key of keys) {
+    if (data[key] !== undefined && typeof data[key] !== "string") return { error: `El campo ${labels[key]} debe ser texto.` };
+    const value = typeof data[key] === "string" ? data[key].trim() : "";
+    if (["carrier", "sender", "tracking"].includes(key) && !value) return { error: `El campo ${labels[key]} es obligatorio.` };
+    if (value.length > (key === "notes" ? 2000 : 200)) return { error: `El campo ${labels[key]} es demasiado largo.` };
+    values[key] = value;
+  }
+  if (!types.includes(values.type) || !categories.includes(values.category)) return { error: "Selecciona un tipo de bulto y una categoría válidos." };
+  return { values };
+}
+
+export async function GET() {
+  const user = await authorizedUser();
+  if (!user) return Response.json({ error: "Acceso no autorizado." }, { status: 401 });
+  try {
+    const rows = await database()`SELECT p.id, p.carrier, p.sender, p.tracking, p.type, p.category, p.reference, p.recipient, p.notes,
+      COALESCE(NULLIF(BTRIM(auth_user.name), ''), NULLIF(BTRIM(auth_user.email), ''), CASE WHEN p.registered_by IS NULL THEN 'Sin usuario asociado' ELSE 'Usuario' END) AS "registeredBy",
+      p.created_at AS date, (p.photo_key IS NOT NULL) AS "hasPhoto"
+      FROM packages p LEFT JOIN neon_auth."user" auth_user ON auth_user.id::text = p.registered_by
+      ORDER BY p.created_at DESC, p.id DESC`;
+    return Response.json(rows, { headers: { "Cache-Control": "private, no-store" } });
+  } catch { return Response.json({ error: "No se puede acceder a la base de datos. Comprueba la configuración y las migraciones, y vuelve a intentarlo." }, { status: 503 }); }
+}
+
+export async function POST(request: Request) {
+  const user = await authorizedUser();
+  if (!user) return Response.json({ error: "Acceso no autorizado." }, { status: 401 });
+
+  let input: unknown;
+  let image: File | null = null;
+  try {
+    if (/^multipart\/form-data\s*;/i.test(request.headers.get("content-type") || "")) {
+      const form = await readBoundedMultipartFormData(request);
+      const raw = form.get("package");
+      if (typeof raw !== "string") return Response.json({ error: "Los datos del paquete no son válidos." }, { status: 400 });
+      input = JSON.parse(raw);
+      image = getOptionalLabelImage(form);
+    } else {
+      input = await request.json();
+    }
+  } catch (cause) {
+    if (cause instanceof UploadTooLargeError) return Response.json({ error: cause.message }, { status: 413 });
+    return Response.json({ error: cause instanceof Error ? cause.message : "Los datos enviados no son válidos." }, { status: 400 });
+  }
+  const { values, error } = validate(input);
+  if (!values) return Response.json({ error }, { status: 400 });
+
+  const id = randomUUID();
+  const extension = image?.type === "image/jpeg" ? "jpg" : image?.type.split("/")[1];
+  const photoKey = image ? `packages/${id}/label.${extension}` : null;
+  if (image && photoKey) {
+    try { await uploadPackagePhoto(photoKey, new Uint8Array(await image.arrayBuffer()), image.type); }
+    catch { return Response.json({ error: "No se ha podido guardar la foto en el almacenamiento privado. El paquete no se ha registrado; inténtalo de nuevo." }, { status: 503 }); }
+  }
+
+  try {
+    const rows = await database()`INSERT INTO packages (id, carrier, sender, tracking, type, category, reference, recipient, notes, registered_by, photo_key)
+      VALUES (${id}, ${values.carrier}, ${values.sender}, ${values.tracking}, ${values.type}, ${values.category}, ${values.reference}, ${values.recipient}, ${values.notes}, ${user.id}, ${photoKey})
+      RETURNING id, carrier, sender, tracking, type, category, reference, recipient, notes, registered_by AS "registeredBy", created_at AS date, (photo_key IS NOT NULL) AS "hasPhoto"`;
+    return Response.json({ ...rows[0], registeredBy: user.name?.trim() || user.email?.trim() || "Usuario" }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
+  } catch {
+    let cleanupFailed = false;
+    if (photoKey) {
+      try { await deletePackagePhoto(photoKey); }
+      catch { cleanupFailed = true; console.error("Package photo cleanup failed after database insert failure."); }
+    }
+    return Response.json({ error: cleanupFailed
+      ? "No se ha podido guardar el paquete. No se creó el registro, pero la limpieza de la foto quedó pendiente; avisa a un administrador antes de reintentar."
+      : "No se ha podido guardar el paquete. No se creó el registro; vuelve a intentarlo." }, { status: 503 });
+  }
+}
