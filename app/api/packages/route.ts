@@ -1,4 +1,4 @@
-import { authorizedUser, database } from "../../lib/auth";
+import { authorizedUser, clerkUserNames, database } from "../../lib/auth";
 import { deletePackagePhoto, uploadPackagePhoto } from "../../lib/object-storage";
 import { randomUUID } from "node:crypto";
 import { getOptionalLabelImage, readBoundedMultipartFormData, UploadTooLargeError } from "../analyze-label/upload.mjs";
@@ -28,11 +28,25 @@ export async function GET() {
   if (!user) return Response.json({ error: "Acceso no autorizado." }, { status: 401 });
   try {
     const rows = await database()`SELECT p.id, p.carrier, p.sender, p.tracking, p.type, p.category, p.reference, p.recipient, p.notes,
-      COALESCE(NULLIF(BTRIM(auth_user.name), ''), NULLIF(BTRIM(auth_user.email), ''), CASE WHEN p.registered_by IS NULL THEN 'Sin usuario asociado' ELSE 'Usuario' END) AS "registeredBy",
+      p.registered_by AS "registeredById",
       p.created_at AS date, (p.photo_key IS NOT NULL) AS "hasPhoto"
-      FROM packages p LEFT JOIN neon_auth."user" auth_user ON auth_user.id::text = p.registered_by
+      FROM packages p
       ORDER BY p.created_at DESC, p.id DESC`;
-    return Response.json(rows, { headers: { "Cache-Control": "private, no-store" } });
+    const clerkNames = await clerkUserNames(rows.map(row => row.registeredById));
+    return Response.json(rows.map(row => ({
+      id: row.id,
+      carrier: row.carrier,
+      sender: row.sender,
+      tracking: row.tracking,
+      type: row.type,
+      category: row.category,
+      reference: row.reference,
+      recipient: row.recipient,
+      notes: row.notes,
+      registeredBy: clerkNames.get(row.registeredById) || (row.registeredById ? "Usuario" : "Sin usuario asociado"),
+      date: row.date,
+      hasPhoto: row.hasPhoto,
+    })), { headers: { "Cache-Control": "private, no-store" } });
   } catch { return Response.json({ error: "No se puede acceder a la base de datos. Comprueba la configuración y las migraciones, y vuelve a intentarlo." }, { status: 503 }); }
 }
 
@@ -70,8 +84,9 @@ export async function POST(request: Request) {
   try {
     const rows = await database()`INSERT INTO packages (id, carrier, sender, tracking, type, category, reference, recipient, notes, registered_by, photo_key)
       VALUES (${id}, ${values.carrier}, ${values.sender}, ${values.tracking}, ${values.type}, ${values.category}, ${values.reference}, ${values.recipient}, ${values.notes}, ${user.id}, ${photoKey})
-      RETURNING id, carrier, sender, tracking, type, category, reference, recipient, notes, registered_by AS "registeredBy", created_at AS date, (photo_key IS NOT NULL) AS "hasPhoto"`;
-    return Response.json({ ...rows[0], registeredBy: user.name?.trim() || user.email?.trim() || "Usuario" }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
+      RETURNING id, carrier, sender, tracking, type, category, reference, recipient, notes, created_at AS date, (photo_key IS NOT NULL) AS "hasPhoto"`;
+    const names = await clerkUserNames([user.id]);
+    return Response.json({ ...rows[0], registeredBy: names.get(user.id) || "Usuario" }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
   } catch {
     let cleanupFailed = false;
     if (photoKey) {

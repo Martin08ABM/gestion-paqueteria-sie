@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
-import { authorizedUser } from "../lib/auth";
+import { authenticatedUser } from "../lib/auth";
 import AdminPanel from "./panel";
 async function ProtectedAdmin() {
   await connection();
-  const user = await authorizedUser();
-  if (!user) redirect("/login");
+  const user = await authenticatedUser();
+  if (!user) redirect("/sign-in");
   if (user.role !== "admin") redirect("/");
   return <AdminPanel />;
 }

@@ -1,5 +1,5 @@
-import ForgotPasswordForm from "./form";
+import { redirect } from "next/navigation";
 
 export default function ForgotPasswordPage() {
-  return <main className="login-page"><div className="login-card"><h1>Recuperar contraseña</h1><p>Te enviaremos un enlace al correo asociado a tu cuenta.</p><ForgotPasswordForm /></div></main>;
+  redirect("/sign-in");
 }

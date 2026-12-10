@@ -31,13 +31,13 @@ No se ejecuta automáticamente. Una foto se sube solo al confirmar el formulario
 
 La ruta de lectura comprueba sesión y rol en el servidor y transmite la imagen con `private, no-store`; el navegador nunca recibe credenciales S3 ni una URL pública. Los paquetes previos a esta migración y los que no tengan foto muestran el historial sin etiqueta.
 
-Configura Neon Auth y los roles antes de usar la aplicación. `pnpm lint` y `pnpm build` comprueban el proyecto, pero no aplican migraciones ni verifican la conexión con Neon.
+Configura Clerk y los roles antes de usar la aplicación. `pnpm lint` y `pnpm build` comprueban el proyecto, pero no aplican migraciones ni verifican la conexión con Neon o Clerk.
 
 ## Acceso y administración
 
-Neon Auth verifica la identidad. La tabla `app_users` concede el acceso: `admin` puede gestionar usuarios y eliminar paquetes; `companion` puede consultar y registrar paquetes. Se consulta el estado y rol en el servidor en cada operación. La aplicación no tiene registro público; una cuenta Neon Auth por sí sola no concede acceso. Revisa también el registro público del propio proveedor de Neon Auth.
+Clerk verifica la identidad. La tabla `app_users` concede el acceso: `admin` puede gestionar usuarios y eliminar paquetes; `companion` puede consultar y registrar paquetes. Se consulta el estado y rol en el servidor en cada operación. En Development, el registro de Clerk está abierto con correo y contraseña. Las cuentas nuevas aparecen en Administración como pendientes; un administrador elige el rol y las autoriza antes de que puedan acceder a los paquetes.
 
-Configura `NEON_AUTH_BASE_URL` y `NEON_AUTH_COOKIE_SECRET` (aleatorio, al menos 32 caracteres), además de `DATABASE_URL` y `OPENROUTER_API_KEY`. Añade el origen de producción a los dominios permitidos de Neon Auth y configura SMTP para producción. La variable `AUTHORIZED_USER_IDS` ya no se utiliza.
+Configura `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` y `CLERK_SECRET_KEY`, además de `DATABASE_URL` y `OPENROUTER_API_KEY`. No publiques `CLERK_SECRET_KEY` en el navegador ni uses el prefijo `NEXT_PUBLIC_` para ella. Neon PostgreSQL y el bucket privado de fotos continúan almacenando los datos de la aplicación.
 
 ### Límites de subida de etiquetas
 
@@ -53,23 +53,22 @@ Las pruebas locales de lectura limitada se ejecutan con `pnpm test:upload`.
 
 Antes de desplegar esta versión, realiza una copia de seguridad y verifica el proyecto, rama y base de datos. Para la instalación existente son `patient-math-10195002`, `production`, `neondb`. Las migraciones anteriores deben estar aplicadas. Prueba `migrations/003_app_users.sql` en una rama aislada y aplícala a la base elegida en una transacción, por ejemplo con `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f migrations/003_app_users.sql`. La URL debe ser directa; `psql` no carga `.env.local` automáticamente.
 
-Crea la cuenta inicial mediante el proceso administrado de Neon Auth y verifica su ID en la consola de Neon por un canal de confianza. Solo una persona con acceso administrativo directo a la base debe abrir una sesión `psql` y ejecutar lo siguiente, introduciendo el ID cuando se solicite; no introduzcas contraseñas ni claves en el comando:
+Crea una invitación para la primera persona administradora desde Clerk y completa el registro. En el panel de Clerk, copia su ID (`user_...`). Solo una persona con acceso administrativo directo a la base debe abrir una sesión `psql` y ejecutar lo siguiente, introduciendo ese ID cuando se solicite; no introduzcas contraseñas ni claves en el comando:
 
 ```sql
 BEGIN;
 SELECT pg_advisory_xact_lock(726534119);
-\prompt 'ID de la cuenta Neon Auth administradora: ' admin_id
+\prompt 'ID de la cuenta Clerk administradora: ' admin_id
 INSERT INTO app_users (user_id, role, active)
-SELECT :'admin_id', 'admin', true
-WHERE length(trim(:'admin_id')) BETWEEN 1 AND 200
-  AND NOT EXISTS (SELECT 1 FROM app_users);
+VALUES (:'admin_id', 'admin', true)
+ON CONFLICT (user_id) DO UPDATE SET role = 'admin', active = true, updated_at = now();
 COMMIT;
 ```
 
-Comprueba que `INSERT` indique una fila; si indica cero, no se ha creado ninguna autorización. Este arranque solo funciona cuando `app_users` está vacía; no hay una ruta web para convertirse en administrador. Verifica que esa cuenta puede iniciar sesión antes de retirar la versión anterior. Si falla, no borres las tablas ni los paquetes: revisa el ID, la conexión y la configuración de Neon Auth con acceso administrativo a la base.
+Comprueba que `INSERT` indique una fila. No hay una ruta web para convertirse en administrador. La aplicación no depende de `neon_auth."user"` para cargar paquetes ni administrar usuarios. Si conservas esa tabla, puedes consultarla para identificar los IDs históricos de Neon; los registros antiguos cuyo autor no se pueda resolver se mostrarán como `Usuario`.
 
 ### Gestión habitual
 
-Un administrador abre **Administración**, introduce el ID verificado de una cuenta ya existente de Neon Auth y selecciona su rol. El panel no crea cuentas en Neon. Puede cambiar roles y activar o desactivar usuarios; la base de datos serializa estas operaciones y rechaza quitar el último administrador activo. Un administrador puede eliminar paquetes tras confirmación. Historial permite buscar y filtrar posibles duplicados por número de seguimiento y registros de más de 90 días; son ayudas para revisión, sin borrado automático.
+Las cuentas nuevas aparecen en **Administración** como pendientes. El administrador elige el rol y las autoriza. Puede cambiar roles, activar o desactivar cuentas, o eliminarlas definitivamente de Clerk y de `app_users`. Para habilitar la eliminación, aplica una sola vez `migrations/005_delete_app_user.sql` en la base elegida. La base serializa los cambios de acceso y rechaza retirar o eliminar al último administrador activo. Al borrar una cuenta, los paquetes asociados se conservan; el nombre del autor puede dejar de aparecer cuando Clerk ya no pueda resolverlo. Un administrador puede eliminar paquetes tras confirmación. Historial permite buscar y filtrar posibles duplicados por número de seguimiento y registros de más de 90 días; son ayudas para revisión, sin borrado automático.
 
 Los paquetes anteriores se conservan; los creados antes de la asociación de usuarios aparecen sin usuario. `pnpm lint` y `pnpm build` no aplican migraciones ni prueban las credenciales de Neon.
