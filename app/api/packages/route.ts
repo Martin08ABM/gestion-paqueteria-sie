@@ -1,4 +1,5 @@
-import { authorizedUser, clerkUserNames, database } from "../../lib/auth";
+import { auth as clerkAuth } from "@clerk/nextjs/server";
+import { clerkUserNames, database } from "../../lib/auth";
 import { deletePackagePhoto, uploadPackagePhoto } from "../../lib/object-storage";
 import { randomUUID } from "node:crypto";
 import { getOptionalLabelImage, readBoundedMultipartFormData, UploadTooLargeError } from "../analyze-label/upload.mjs";
@@ -24,16 +25,27 @@ function validate(input: unknown): { values?: Record<string, string>; error?: st
 }
 
 export async function GET() {
-  const user = await authorizedUser();
-  if (!user) return Response.json({ error: "Acceso no autorizado." }, { status: 401 });
+  let userId: string | null = null;
+  try { ({ userId } = await clerkAuth()); }
+  catch { return Response.json({ error: "Acceso no autorizado." }, { status: 401 }); }
+  if (!userId) return Response.json({ error: "Acceso no autorizado." }, { status: 401 });
+
   try {
     const rows = await database()`SELECT p.id, p.carrier, p.sender, p.tracking, p.type, p.category, p.reference, p.recipient, p.notes,
       p.registered_by AS "registeredById",
-      p.created_at AS date, (p.photo_key IS NOT NULL) AS "hasPhoto"
-      FROM packages p
-      ORDER BY p.created_at DESC, p.id DESC`;
-    const clerkNames = await clerkUserNames(rows.map(row => row.registeredById));
-    return Response.json(rows.map(row => ({
+      p.created_at AS date, (p.photo_key IS NOT NULL) AS "hasPhoto",
+      EXISTS (SELECT 1 FROM app_users WHERE user_id = ${userId} AND active = true AND role IN ('admin', 'companion')) AS authorized
+      FROM (SELECT 1) AS seed
+      LEFT JOIN LATERAL (
+        SELECT p.id, p.carrier, p.sender, p.tracking, p.type, p.category, p.reference, p.recipient, p.notes,
+          p.registered_by, p.created_at, p.photo_key
+        FROM packages p
+        ORDER BY p.created_at DESC, p.id DESC
+      ) p ON true`;
+    if (!rows[0]?.authorized) return Response.json({ error: "Acceso no autorizado." }, { status: 401 });
+    const packages = rows.filter(row => row.id);
+    const clerkNames = await clerkUserNames(packages.map(row => row.registeredById));
+    return Response.json(packages.map(row => ({
       id: row.id,
       carrier: row.carrier,
       sender: row.sender,

@@ -77,7 +77,15 @@ export default function Home({ isAdmin, receivedBy, profileName, profileEmail }:
     return () => controller.abort();
   }, []);
   const [notice, setNotice] = useState(false);
-  const filtered = useMemo(() => packages.filter(p => `${p.sender} ${p.tracking} ${p.carrier} ${p.type} ${p.category} ${p.reference} ${p.recipient} ${p.notes}`.toLocaleLowerCase("es").includes(query.trim().toLocaleLowerCase("es")) && (!carrier || p.carrier === carrier) && (!type || (type === "unidentified" ? !p.type : p.type === type)) && (!category || (category === "unidentified" ? !p.category : p.category === category)) && (!review || (review === "duplicates" ? packages.filter(other => other.tracking.trim().toLowerCase() === p.tracking.trim().toLowerCase()).length > 1 : new Date(p.date).getTime() < oldCutoff))), [packages, query, carrier, type, category, review, oldCutoff]);
+  const trackingCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of packages) {
+      const tracking = item.tracking.trim().toLocaleLowerCase("es");
+      counts.set(tracking, (counts.get(tracking) || 0) + 1);
+    }
+    return counts;
+  }, [packages]);
+  const filtered = useMemo(() => packages.filter(p => `${p.sender} ${p.tracking} ${p.carrier} ${p.type} ${p.category} ${p.reference} ${p.recipient} ${p.notes}`.toLocaleLowerCase("es").includes(query.trim().toLocaleLowerCase("es")) && (!carrier || p.carrier === carrier) && (!type || (type === "unidentified" ? !p.type : p.type === type)) && (!category || (category === "unidentified" ? !p.category : p.category === category)) && (!review || (review === "duplicates" ? (trackingCounts.get(p.tracking.trim().toLocaleLowerCase("es")) || 0) > 1 : new Date(p.date).getTime() < oldCutoff))), [packages, query, carrier, type, category, review, oldCutoff, trackingCounts]);
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (savingRef.current) return;

@@ -34,15 +34,22 @@ export async function clerkUserNames(userIds: Array<string | null | undefined>) 
 
   try {
     const client = await clerkClient();
-    await Promise.all(ids.map(async id => {
+    // Fetch names in batches instead of making one Clerk API request per user.
+    // Clerk accepts up to 100 IDs in a user list query.
+    const batches: string[][] = [];
+    for (let index = 0; index < ids.length; index += 100) batches.push(ids.slice(index, index + 100));
+    await Promise.all(batches.map(async batch => {
       try {
-        const user = await client.users.getUser(id);
-        const name = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
-        names.set(id, name || user.username || user.primaryEmailAddress?.emailAddress || "Nombre no disponible");
+        const { data } = await client.users.getUserList({ userId: batch, limit: batch.length });
+        for (const user of data) {
+          const name = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
+          names.set(user.id, name || user.username || user.primaryEmailAddress?.emailAddress || "Nombre no disponible");
+        }
       } catch {
-        names.set(id, "Nombre no disponible");
+        for (const id of batch) names.set(id, "Nombre no disponible");
       }
     }));
+    for (const id of ids) if (!names.has(id)) names.set(id, "Nombre no disponible");
   } catch {
     for (const id of ids) names.set(id, "Nombre no disponible");
   }
