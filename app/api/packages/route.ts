@@ -1,5 +1,5 @@
 import { auth as clerkAuth } from "@clerk/nextjs/server";
-import { clerkUserNames, database } from "../../lib/auth";
+import { authorizedUser, clerkUserNames, database } from "../../lib/auth";
 import { deletePackagePhoto, uploadPackagePhoto } from "../../lib/object-storage";
 import { randomUUID } from "node:crypto";
 import { getOptionalLabelImage, readBoundedMultipartFormData, UploadTooLargeError } from "../analyze-label/upload.mjs";
