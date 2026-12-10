@@ -1,16 +1,20 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { authorizedUser } from "./lib/auth";
-import { signOut } from "./login/actions";
+import { SignOutButton } from "@clerk/nextjs";
+import { currentUser } from "@clerk/nextjs/server";
+import { authenticatedUser } from "./lib/auth";
 import Dashboard from "./dashboard";
 
 async function ProtectedHome() {
   await connection();
-  const user = await authorizedUser();
-  if (!user) redirect("/login");
-  const receivedBy = user.name?.trim() || user.email?.trim() || "Usuario";
-  return <><div className="session-bar"><span>Sesión iniciada</span>{user.role === "admin" && <a className="text-button" href="/admin">Administración</a>}<form action={signOut}><button className="text-button">Cerrar sesión</button></form></div><Dashboard isAdmin={user.role === "admin"} receivedBy={receivedBy} /></>;
+  const user = await authenticatedUser();
+  if (!user) redirect("/sign-in");
+  if (!user.role) return <main className="login-page"><div className="login-card"><h1>Cuenta pendiente de aprobación</h1><p>Tu cuenta se ha creado. Un administrador debe aprobarla antes de que puedas acceder a SIE Paquetes.</p><SignOutButton redirectUrl="/sign-in"><button className="primary-button">Cerrar sesión</button></SignOutButton></div></main>;
+  const profile = await currentUser();
+  const email = profile?.primaryEmailAddress?.emailAddress || "";
+  const name = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim() || email || "Usuario";
+  return <Dashboard isAdmin={user.role === "admin"} receivedBy={name} profileName={name} profileEmail={email} />;
 }
 
 export default function Home() {

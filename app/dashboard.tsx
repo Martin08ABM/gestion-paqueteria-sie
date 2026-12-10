@@ -4,6 +4,7 @@ import { useMemo, useState, useRef, useEffect, type FormEvent, type ReactNode } 
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import ProfileMenu from "./profile-menu";
 
 type Fields = { carrier: string; sender: string; tracking: string; type: string; category: string; reference: string; recipient: string; notes: string };
 type Package = Fields & { id: string; date: string; registeredBy: string | null; hasPhoto: boolean };
@@ -25,7 +26,7 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
 }
 function formatDate(value: string) { return new Intl.DateTimeFormat("es-ES", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value)).replace(",", " ·"); }
 
-export default function Home({ isAdmin, receivedBy }: { isAdmin: boolean; receivedBy: string }) {
+export default function Home({ isAdmin, receivedBy, profileName, profileEmail }: { isAdmin: boolean; receivedBy: string; profileName: string; profileEmail: string }) {
   const router = useRouter();
   const [packages, setPackages] = useState<Package[]>([]);
   const [view, setView] = useState<"dashboard" | "history">("dashboard");
@@ -158,7 +159,7 @@ export default function Home({ isAdmin, receivedBy }: { isAdmin: boolean; receiv
       <nav aria-label="Navegación principal"><button className={view === "dashboard" ? "nav-item active" : "nav-item"} aria-label="Panel principal" title="Panel principal" onClick={() => setView("dashboard")}><Icon name="grid" size={18}/><span className="sidebar-text">Panel principal</span></button><button className={view === "history" ? "nav-item active" : "nav-item"} aria-label="Historial" title="Historial" onClick={() => setView("history")}><Icon name="history" size={18}/><span className="sidebar-text">Historial</span></button></nav>
       <div className="sidebar-bottom"><div className="sidebar-note"><span className="note-icon"><Icon name="info" size={17}/></span><div><strong>Gestión de recepción</strong><p>Las fotos se guardan en almacenamiento privado.</p></div></div><div className="profile"><div className="avatar">S</div><div className="sidebar-text"><strong>Equipo SIE</strong><small>Gestión de paquetes</small></div></div></div>
     </aside>
-    <div className="main-area"><header className="topbar"><div className="mobile-brand"><span className="brand-mark"><Icon name="box" size={19}/></span><strong>SIE Paquetes</strong></div><div className="breadcrumb">Gestión de paquetes <span>/</span> <strong>{view === "dashboard" ? "Panel principal" : "Historial"}</strong></div><div className="top-right"><span className="online-dot"/> ESPACIO INTERNO <div className="avatar small">S</div></div></header>
+    <div className="main-area"><header className="topbar"><div className="mobile-brand"><span className="brand-mark"><Icon name="box" size={19}/></span><strong>SIE Paquetes</strong></div><div className="breadcrumb">Gestión de paquetes <span>/</span> <strong>{view === "dashboard" ? "Panel principal" : "Historial"}</strong></div><div className="top-right"><span className="online-dot"/><span className="top-right-label">ESPACIO INTERNO</span><ProfileMenu name={profileName} email={profileEmail} isAdmin={isAdmin}/></div></header>
       <main className="content"><div className="demo-banner"><Icon name="info" size={17}/><span>Los registros y las fotos adjuntas se guardan de forma privada.</span></div>
         <div className="page-heading"><div><div className="eyebrow">RECEPCIÓN DE PAQUETES</div><h1>{view === "dashboard" ? "Panel principal" : "Historial de paquetes"}</h1><p>{view === "dashboard" ? "Toda la actividad de recepción, de un vistazo." : "Consulta y encuentra los paquetes registrados."}</p></div><button className="primary-button" onClick={openForm}><Icon name="plus" size={19}/> Registrar paquete</button></div>
         {notice && <div className="success-message" role="status"><Icon name="check" size={18}/> Paquete guardado correctamente.<button onClick={() => setNotice(false)} aria-label="Cerrar aviso"><Icon name="close" size={16}/></button></div>}
