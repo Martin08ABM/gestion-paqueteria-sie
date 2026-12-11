@@ -119,6 +119,9 @@ tbody tr:hover{background:#252e32}
   .modal-backdrop{padding:10px;align-items:flex-end}
   .modal{max-height:calc(100dvh - 20px);padding:20px 17px;border-radius:14px 14px 8px 8px}
 }
+
+.pwa-install-wrap{position:relative;flex:none}.pwa-install-button{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 12px;border:1px solid #46534f;border-radius:7px;background:#252e31;color:#dce7e5;font-size:11px;font-weight:700;white-space:nowrap}.pwa-install-button:hover{background:#303c3d;border-color:#789f99}.pwa-install-button span{font-size:15px;line-height:1}.pwa-install-help{position:fixed;z-index:20;top:66px;right:18px;width:min(310px,calc(100vw - 28px));padding:16px 38px 15px 16px;border:1px solid #46534f;border-radius:10px;background:#20272b;color:#edf0f2;box-shadow:0 12px 35px #0008}.pwa-install-help strong{font-size:13px}.pwa-install-help p{margin:7px 0 0;color:#c0cbcf;font-size:12px;line-height:1.55}.pwa-install-help>button{position:absolute;top:7px;right:9px;border:0;background:transparent;color:#c0cbcf;font-size:22px;line-height:1}
+@media(max-width:800px){.topbar{gap:10px}.pwa-install-button{min-height:33px;padding:0 9px;font-size:10px}.pwa-install-help{top:72px;right:12px}}
 @media(prefers-reduced-motion:reduce){.nav-item,.sidebar-toggle,.primary-button,.secondary-button,.icon-button,.upload-box,tbody tr{transition:none}}
 
 /* Administración de usuarios */
