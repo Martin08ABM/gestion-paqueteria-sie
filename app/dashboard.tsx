@@ -1,11 +1,13 @@
 "use client";
 
-import { useMemo, useState, useRef, useEffect, type FormEvent, type ReactNode } from "react";
+import { useMemo, useState, useRef, useEffect, useCallback, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import PasswordDialog from "./password-dialog";
 import ProfileMenu from "./profile-menu";
 import PwaInstallButton from "./pwa-install-button";
+import PackageRealtimeSync from "./package-realtime-sync";
 
 type Fields = { carrier: string; sender: string; tracking: string; type: string; category: string; reference: string; recipient: string; notes: string };
 type Package = Fields & { id: string; date: string; registeredBy: string | null; hasPhoto: boolean };
@@ -27,11 +29,23 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
 }
 function formatDate(value: string) { return new Intl.DateTimeFormat("es-ES", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value)).replace(",", " ·"); }
 
-export default function Home({ isAdmin, receivedBy, profileName, profileEmail }: { isAdmin: boolean; receivedBy: string; profileName: string; profileEmail: string }) {
+export default function Home({ userId, isAdmin, receivedBy, profileName, profileEmail }: { userId: string; isAdmin: boolean; receivedBy: string; profileName: string; profileEmail: string }) {
   const router = useRouter();
   const [packages, setPackages] = useState<Package[]>([]);
   const [view, setView] = useState<"dashboard" | "history">("dashboard");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const searchParams = useSearchParams();
+  const [passwordOpen, setPasswordOpen] = useState(false);
+
+  function dismissPassword() {
+    setPasswordOpen(false);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("account") === "password") {
+      url.searchParams.delete("account");
+      window.history.replaceState(null, "", url);
+    }
+  }
+
   const [formOpen, setFormOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [carrier, setCarrier] = useState("");
@@ -54,25 +68,36 @@ export default function Home({ isAdmin, receivedBy, profileName, profileEmail }:
   useEffect(() => () => { analysisRequest.current?.abort(); }, []);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [saveError, setSaveError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
-  async function loadPackages(signal?: AbortSignal) {
+  const loadPackages = useCallback(async (signal?: AbortSignal) => {
     try {
       const response = await fetch("/api/packages", { signal, cache: "no-store" });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "No se han podido cargar los paquetes.");
+      if (!response.ok) {
+        if (response.status === 401) setPackages([]);
+        throw new Error(result.error || "No se han podido cargar los paquetes.");
+      }
       setLoadError(""); setPackages(result);
     } catch (error) {
       if (signal?.aborted) return;
       setLoadError(error instanceof Error ? error.message : "No se han podido cargar los paquetes.");
     } finally { if (!signal?.aborted) setLoading(false); }
-  }
+  }, []);
+  const refreshPackages = useCallback(() => { void loadPackages(); }, [loadPackages]);
+  const [saveError, setSaveError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/packages", { signal: controller.signal, cache: "no-store" })
-      .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.error || "No se han podido cargar los paquetes."); return result; })
-      .then(result => { if (!controller.signal.aborted) setPackages(result); })
+      .then(async response => {
+        const result = await response.json();
+        if (!response.ok) {
+          if (response.status === 401 && !controller.signal.aborted) setPackages([]);
+          throw new Error(result.error || "No se han podido cargar los paquetes.");
+        }
+        return result;
+      })
+      .then(result => { if (!controller.signal.aborted) { setLoadError(""); setPackages(result); } })
       .catch(error => { if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : "No se han podido cargar los paquetes."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -168,7 +193,7 @@ export default function Home({ isAdmin, receivedBy, profileName, profileEmail }:
       <nav aria-label="Navegación principal"><button className={view === "dashboard" ? "nav-item active" : "nav-item"} aria-label="Panel principal" title="Panel principal" onClick={() => setView("dashboard")}><Icon name="grid" size={18}/><span className="sidebar-text">Panel principal</span></button><button className={view === "history" ? "nav-item active" : "nav-item"} aria-label="Historial" title="Historial" onClick={() => setView("history")}><Icon name="history" size={18}/><span className="sidebar-text">Historial</span></button></nav>
       <div className="sidebar-bottom"><div className="sidebar-note"><span className="note-icon"><Icon name="info" size={17}/></span><div><strong>Gestión de recepción</strong><p>Las fotos se guardan en almacenamiento privado.</p></div></div><div className="profile"><div className="avatar">S</div><div className="sidebar-text"><strong>Equipo SIE</strong><small>Gestión de paquetes</small></div></div></div>
     </aside>
-    <div className="main-area"><header className="topbar"><div className="mobile-brand"><span className="brand-mark"><Icon name="box" size={19}/></span><strong>SIE Paquetes</strong></div><div className="breadcrumb">Gestión de paquetes <span>/</span> <strong>{view === "dashboard" ? "Panel principal" : "Historial"}</strong></div><PwaInstallButton/><div className="top-right"><span className="online-dot"/><span className="top-right-label">ESPACIO INTERNO</span><ProfileMenu name={profileName} email={profileEmail} isAdmin={isAdmin}/></div></header>
+    <div className="main-area"><header className="topbar"><div className="mobile-brand"><span className="brand-mark"><Icon name="box" size={19}/></span><strong>SIE Paquetes</strong></div><div className="breadcrumb">Gestión de paquetes <span>/</span> <strong>{view === "dashboard" ? "Panel principal" : "Historial"}</strong></div><PwaInstallButton/><PackageRealtimeSync userId={userId} packages={packages} loading={loading} onPackagesChanged={refreshPackages}/><div className="top-right"><span className="online-dot"/><span className="top-right-label">ESPACIO INTERNO</span><ProfileMenu onPassword={() => setPasswordOpen(true)} name={profileName} email={profileEmail} isAdmin={isAdmin}/></div></header>
       <main className="content"><div className="demo-banner"><Icon name="info" size={17}/><span>Los registros y las fotos adjuntas se guardan de forma privada.</span></div>
         <div className="page-heading"><div><div className="eyebrow">RECEPCIÓN DE PAQUETES</div><h1>{view === "dashboard" ? "Panel principal" : "Historial de paquetes"}</h1><p>{view === "dashboard" ? "Toda la actividad de recepción, de un vistazo." : "Consulta y encuentra los paquetes registrados."}</p></div><button className="primary-button" onClick={openForm}><Icon name="plus" size={19}/> Registrar paquete</button></div>
         {notice && <div className="success-message" role="status"><Icon name="check" size={18}/> Paquete guardado correctamente.<button onClick={() => setNotice(false)} aria-label="Cerrar aviso"><Icon name="close" size={16}/></button></div>}
@@ -182,6 +207,9 @@ export default function Home({ isAdmin, receivedBy, profileName, profileEmail }:
       </main>
       <nav className="mobile-nav" aria-label="Navegación móvil"><button className={view === "dashboard" ? "selected" : ""} onClick={() => setView("dashboard")}><Icon name="grid"/>Panel</button><button onClick={openForm}><span className="mobile-add"><Icon name="plus"/></span>Registrar</button><button className={view === "history" ? "selected" : ""} onClick={() => setView("history")}><Icon name="history"/>Historial</button></nav>
     </div>
+    {(passwordOpen || searchParams.get("account") === "password") && (
+      <PasswordDialog onDismiss={dismissPassword} />
+    )}
     {formOpen && <div className="modal-backdrop" onClick={closeForm}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="form-title" onClick={e => e.stopPropagation()}><div className="modal-heading"><div><div className="eyebrow">NUEVO REGISTRO</div><h2 id="form-title">Registrar paquete</h2><p>Introduce los datos de la recepción.</p></div><button className="icon-button" onClick={closeForm} aria-label="Cerrar formulario"><Icon name="close"/></button></div><form onSubmit={register}><p className="upload-notice">Al seleccionar una imagen, se enviará automáticamente a OpenRouter para analizar la etiqueta.</p><label className="upload-box"><span className="upload-icon"><Icon name="camera" size={22}/></span><strong>{photoName || "Añadir foto de la etiqueta"}</strong><span>Haz una foto o selecciona una imagen <em>· Opcional · Máximo 5 MB</em></span><input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" capture="environment" onChange={e => selectPhoto(e.target.files?.[0] || null)}/></label>
     <div className="analysis-actions">{photoFile && <button className="secondary-button" type="button" onClick={() => { if (fileInput.current) fileInput.current.value = ""; selectPhoto(null); }}>Eliminar imagen</button>}{analysisError && photoFile && <button className="secondary-button" type="button" onClick={() => void analyzeLabel(photoFile)}>Reintentar análisis</button>}</div>
     {analyzing && <p className="analysis-message" role="status">Analizando etiqueta… Puedes seguir completando el formulario.</p>}

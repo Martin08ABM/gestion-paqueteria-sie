@@ -9,6 +9,14 @@ export default defineConfig({
     // Keep the previously declared bucket while checking live state with neon config plan.
     uploads: { access: "private" },
   },
+  preview: {
+    realtime: {
+      allowedOrigins: [
+        "http://localhost:3000",
+        "https://gestion-paquetes-sie.vercel.app",
+      ],
+    },
+  },
   // Branch policy: per-branch tuning
   branch: (branch) => {
     if (branch.isDefault) {

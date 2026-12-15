@@ -2,6 +2,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import { esES } from "@clerk/localizations/es-ES";
 import type { Metadata } from "next";
 import PwaRegistration from "./pwa-registration";
+import RealtimeRoot from "./realtime-root";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -28,5 +29,5 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     colorRing: "#78aaa4",
     borderRadius: "0.7rem",
     fontFamily: "inherit",
-  } }}>{children}</ClerkProvider></body></html>;
+  } }}><RealtimeRoot>{children}</RealtimeRoot></ClerkProvider></body></html>;
 }

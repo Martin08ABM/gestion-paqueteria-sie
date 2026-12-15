@@ -39,6 +39,12 @@ Clerk verifica la identidad. La tabla `app_users` concede el acceso: `admin` pue
 
 Configura `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` y `CLERK_SECRET_KEY`, además de `DATABASE_URL` y `OPENROUTER_API_KEY`. No publiques `CLERK_SECRET_KEY` en el navegador ni uses el prefijo `NEXT_PUBLIC_` para ella. Neon PostgreSQL y el bucket privado de fotos continúan almacenando los datos de la aplicación.
 
+### Actualizaciones en tiempo real
+
+El panel se suscribe a cambios de altas y eliminaciones con Neon Realtime. El servidor sella la consulta con el ID del usuario autorizado y el navegador vuelve a cargar `/api/packages` cuando Neon avisa de un cambio; los nombres de Clerk y los permisos siguen resolviéndose en el servidor.
+
+Para habilitarlo en la rama `production`, ejecuta `neon realtime enable --branch production --allowed-origin https://gestion-paquetes-sie.vercel.app --allowed-origin http://localhost:3000`. Neon Realtime reinicia los cómputos del proyecto al activarse, por lo que puede haber una interrupción breve de conexiones. Después, configura `NEON_REALTIME_SECRET` como secreto de servidor en Vercel y `NEXT_PUBLIC_NEON_REALTIME_URL` con la URL de Realtime (el valor `NEON_REALTIME_URL` que proporciona Neon) en Production y Preview. Para obtener las variables localmente, usa `neon env pull --service realtime` y copia la URL a la variable pública. Nunca publiques `NEON_REALTIME_SECRET`.
+
 ### Límites de subida de etiquetas
 
 La ruta de análisis acepta imágenes de hasta 5 MiB. Antes de interpretar el formulario multipart, cuenta los bytes del cuerpo mientras lee el stream y cancela la lectura si supera 5 MiB más 32 KiB de margen para el multipart. `Content-Length` se usa solo para rechazar pronto; la comprobación del stream es la que aplica el límite aunque la cabecera falte o declare un tamaño menor. El formulario informa con HTTP 413 cuando se excede el máximo.
