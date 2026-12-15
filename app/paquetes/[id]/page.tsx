@@ -56,11 +56,11 @@ async function ProtectedPackageDetail({ params }: { params: Promise<{ id: string
       record = { ...row, registeredBy: names.get(row.registeredById || "") || (row.registeredById ? "Usuario" : "Sin usuario asociado") };
     }
   } catch {
-    return <><div className="session-bar"><span>Sesión iniciada</span>{user.role === "admin" && <Link className="text-button" href="/admin">Administración</Link>}<SignOutButton redirectUrl="/sign-in"><button className="text-button">Cerrar sesión</button></SignOutButton></div><main className="package-detail-page"><Link className="detail-back" href="/">← Volver a los paquetes</Link><section className="detail-card"><h1>No se pudo cargar el paquete</h1><p>Comprueba la conexión e inténtalo de nuevo.</p></section></main></>;
+    return <><div className="session-bar"><span>Sesión iniciada</span>{(user.role === "admin" || user.role === "superadmin") && <Link className="text-button" href="/admin">Administración</Link>}<SignOutButton redirectUrl="/sign-in"><button className="text-button">Cerrar sesión</button></SignOutButton></div><main className="package-detail-page"><Link className="detail-back" href="/">← Volver a los paquetes</Link><section className="detail-card"><h1>No se pudo cargar el paquete</h1><p>Comprueba la conexión e inténtalo de nuevo.</p></section></main></>;
   }
   if (!record) notFound();
 
-  return <><div className="session-bar"><span>Sesión iniciada</span>{user.role === "admin" && <Link className="text-button" href="/admin">Administración</Link>}<SignOutButton redirectUrl="/sign-in"><button className="text-button">Cerrar sesión</button></SignOutButton></div><main className="package-detail-page">
+  return <><div className="session-bar"><span>Sesión iniciada</span>{(user.role === "admin" || user.role === "superadmin") && <Link className="text-button" href="/admin">Administración</Link>}<SignOutButton redirectUrl="/sign-in"><button className="text-button">Cerrar sesión</button></SignOutButton></div><main className="package-detail-page">
     <Link className="detail-back" href="/">← Volver a los paquetes</Link>
     <div className="detail-heading"><div><div className="eyebrow">DETALLE DEL PAQUETE</div><h1>{record.sender}</h1><p>Seguimiento <strong>{record.tracking}</strong></p></div><span className="type-badge">{record.type || "Tipo sin identificar"}</span></div>
     <section className="detail-card" aria-labelledby="package-data-title">
