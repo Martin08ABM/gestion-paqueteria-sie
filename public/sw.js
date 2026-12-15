@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "sie-paquetes-pwa-";
-const CACHE_NAME = `${CACHE_PREFIX}v1`;
+const CACHE_NAME = `${CACHE_PREFIX}v2`;
 const OFFLINE_URL = "/offline.html";
 const PRECACHE_URLS = [
   OFFLINE_URL,
@@ -46,14 +46,9 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  if (url.pathname.startsWith("/_next/static/")) {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(request);
-      if (cached) return cached;
-      const response = await fetch(request);
-      if (response.ok) await cache.put(request, response.clone());
-      return response;
-    })());
+  // Let the browser respect Next's cache headers for application code and styles.
+  if (PRECACHE_URLS.includes(url.pathname)) {
+    event.respondWith(caches.open(CACHE_NAME).then(async cache =>
+      (await cache.match(request)) || fetch(request)));
   }
 });
