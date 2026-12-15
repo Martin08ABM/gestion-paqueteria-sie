@@ -13,7 +13,7 @@ async function ProtectedHome() {
   if (!user.role) return <main className="login-page"><div className="login-card"><h1>Cuenta pendiente de aprobación</h1><p>Tu cuenta se ha creado. Un administrador debe aprobarla antes de que puedas acceder a SIE Paquetes.</p><SignOutButton redirectUrl="/sign-in"><button className="primary-button">Cerrar sesión</button></SignOutButton></div></main>;
   const profile = await currentUser();
   const email = profile?.primaryEmailAddress?.emailAddress || "";
-  const name = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim() || email || "Usuario";
+  const name = profile?.fullName?.trim() || profile?.username?.trim() || email || "Usuario";
   return <Dashboard userId={user.id} isAdmin={user.role === "admin"} receivedBy={name} profileName={name} profileEmail={email} />;
 }
 
