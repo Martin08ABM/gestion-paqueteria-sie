@@ -47,8 +47,8 @@ export async function POST(request: Request) {
   try { input = await request.json(); } catch { return Response.json({ error: "Datos no válidos." }, { status: 400 }); }
   if (!input || typeof input !== "object" || Array.isArray(input)) return Response.json({ error: "Datos no válidos." }, { status: 400 });
   const { id, role, active } = input as Record<string, unknown>;
-  if (typeof id !== "string" || !id.trim() || id.trim().length > 200 || (role !== "admin" && role !== "companion") || typeof active !== "boolean") return Response.json({ error: "Comprueba el ID, el rol y el estado." }, { status: 400 });
-  if (actor.role === "admin" && (role !== "companion" || !active)) return Response.json({ error: "Solo el modo dios puede cambiar roles o retirar accesos." }, { status: 403 });
+  if (typeof id !== "string" || !id.trim() || id.trim().length > 200 || role !== "admin" || typeof active !== "boolean") return Response.json({ error: "Comprueba el ID, el rol y el estado." }, { status: 400 });
+  if (actor.role === "admin" && !active) return Response.json({ error: "Solo el modo dios puede retirar accesos." }, { status: 403 });
   try {
     const sql = database();
     const existing = await sql`SELECT 1 FROM app_users WHERE user_id = ${id.trim()} LIMIT 1`;

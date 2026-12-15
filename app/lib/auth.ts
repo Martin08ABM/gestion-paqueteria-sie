@@ -1,7 +1,7 @@
 import { auth as clerkAuth, clerkClient } from "@clerk/nextjs/server";
 import { neon } from "@neondatabase/serverless";
 
-export type AppRole = "superadmin" | "admin" | "companion";
+export type AppRole = "superadmin" | "admin";
 export type AppUser = { id: string; role: AppRole | null };
 
 export function database() {
@@ -15,7 +15,7 @@ export async function authenticatedUser(): Promise<AppUser | null> {
     if (!userId) return null;
     const sql = database();
     const rows = await sql`SELECT role FROM app_users WHERE user_id = ${userId} AND active = true`;
-    const role = rows[0]?.role === "superadmin" || rows[0]?.role === "admin" || rows[0]?.role === "companion" ? rows[0].role as AppRole : null;
+    const role = rows[0]?.role === "superadmin" || rows[0]?.role === "admin" ? rows[0].role as AppRole : null;
     return { id: userId, role };
   } catch {
     return null;
