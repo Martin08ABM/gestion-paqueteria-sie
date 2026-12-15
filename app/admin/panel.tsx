@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
-type Role = "admin" | "companion";
+type Role = "superadmin" | "admin" | "companion";
 type User = { id: string; name?: string; role: Role; active: boolean };
 type PendingUser = { id: string; name: string; email: string; createdAt: number };
-type UsersResponse = { users: User[]; pending: PendingUser[] };
+type UsersResponse = { isSuperAdmin: boolean; users: User[]; pending: PendingUser[] };
 
 async function getUsers(): Promise<UsersResponse> {
   const response = await fetch("/api/admin/users", { cache: "no-store" });
@@ -22,10 +22,9 @@ function formatCreatedAt(timestamp: number) {
   return new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short", year: "numeric" }).format(new Date(timestamp));
 }
 
-export default function AdminPanel() {
+export default function AdminPanel({ isSuperAdmin }: { isSuperAdmin: boolean }) {
   const [users, setUsers] = useState<User[]>([]);
   const [pending, setPending] = useState<PendingUser[]>([]);
-  const [pendingRoles, setPendingRoles] = useState<Record<string, Role>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -34,7 +33,6 @@ export default function AdminPanel() {
     const result = await getUsers();
     setUsers(result.users);
     setPending(result.pending);
-    setPendingRoles(current => Object.fromEntries(result.pending.map(user => [user.id, current[user.id] || "companion"])));
   }, []);
 
   useEffect(() => {
@@ -43,7 +41,6 @@ export default function AdminPanel() {
       if (!active) return;
       setUsers(result.users);
       setPending(result.pending);
-      setPendingRoles(current => Object.fromEntries(result.pending.map(user => [user.id, current[user.id] || "companion"])));
       setLoading(false);
     }).catch(() => {
       if (!active) return;
@@ -119,14 +116,14 @@ export default function AdminPanel() {
     <section className="admin-stats" aria-label="Resumen de usuarios">
       <article className="admin-stat-card admin-stat-pending"><span className="admin-stat-label">POR REVISAR</span><strong>{loading ? "—" : pending.length.toString().padStart(2, "0")}</strong><span className="admin-stat-caption">Solicitudes pendientes</span></article>
       <article className="admin-stat-card"><span className="admin-stat-label">CON ACCESO</span><strong>{loading ? "—" : activeUsers.toString().padStart(2, "0")}</strong><span className="admin-stat-caption">Usuarios activos</span></article>
-      <article className="admin-stat-card"><span className="admin-stat-label">ADMINISTRACIÓN</span><strong>{loading ? "—" : adminUsers.toString().padStart(2, "0")}</strong><span className="admin-stat-caption">Administradores activos</span></article>
+      <article className="admin-stat-card"><span className="admin-stat-label">ADMINISTRACIÓN</span><strong>{loading ? "—" : (adminUsers + users.filter(user => user.active && user.role === "superadmin").length).toString().padStart(2, "0")}</strong><span className="admin-stat-caption">Administradores activos</span></article>
     </section>
 
     {error && <div className="admin-error" role="alert"><span aria-hidden="true">!</span><p>{error}</p></div>}
 
     <section className="admin-section">
       <header className="admin-section-heading">
-        <div><span className="admin-overline">REVISIÓN DE ACCESOS</span><h2>Solicitudes pendientes</h2><p>Elige el nivel de acceso antes de autorizar cada cuenta.</p></div>
+        <div><span className="admin-overline">REVISIÓN DE ACCESOS</span><h2>Solicitudes pendientes</h2><p>Autoriza cuentas nuevas como compañeros.</p></div>
         <span className={`admin-count ${pending.length ? "has-pending" : ""}`}>{pending.length} {pending.length === 1 ? "solicitud" : "solicitudes"}</span>
       </header>
 
@@ -137,13 +134,12 @@ export default function AdminPanel() {
             <div className="admin-request-name"><strong>{user.name || "Nombre no disponible"}</strong><span>{user.email || "Sin correo asociado"}</span><code>{user.id}</code></div>
           </div>
           <div className="admin-request-meta"><span className="admin-meta-label">REGISTRO</span><span>{formatCreatedAt(user.createdAt)}</span></div>
-          <label className="admin-role-field"><span className="admin-meta-label">TIPO DE CUENTA</span><select aria-label={`Tipo de cuenta de ${user.name}`} value={pendingRoles[user.id] || "companion"} disabled={busy} onChange={event => setPendingRoles(current => ({ ...current, [user.id]: event.target.value as Role }))}><option value="companion">Compañero</option><option value="admin">Administrador</option></select></label>
-          <div className="admin-request-actions"><button className="admin-approve" disabled={busy} onClick={() => void save({ id: user.id, name: user.name, role: pendingRoles[user.id] || "companion", active: true })}>{busy ? "Guardando…" : "Autorizar"}<span aria-hidden="true">→</span></button><button className="admin-delete" disabled={busy} onClick={() => void removeAccount(user)}>Eliminar</button></div>
+          <div className="admin-request-actions"><button className="admin-approve" disabled={busy} onClick={() => void save({ id: user.id, name: user.name, role: "companion", active: true })}>{busy ? "Guardando…" : "Autorizar compañero"}<span aria-hidden="true">→</span></button>{isSuperAdmin && <button className="admin-delete" disabled={busy} onClick={() => void removeAccount(user)}>Eliminar</button>}</div>
         </article>)}</div>
           : <div className="admin-empty"><span className="admin-empty-check" aria-hidden="true">✓</span><strong>Todo al día</strong><p>No hay cuentas pendientes de autorización.</p></div>}
     </section>
 
-    <section className="admin-section admin-members-section">
+    {isSuperAdmin && <section className="admin-section admin-members-section">
       <header className="admin-section-heading">
         <div><span className="admin-overline">GESTIÓN DEL EQUIPO</span><h2>Usuarios autorizados</h2><p>Actualiza roles o retira el acceso cuando sea necesario.</p></div>
         <span className="admin-count">{users.length} {users.length === 1 ? "miembro" : "miembros"}</span>
@@ -151,13 +147,13 @@ export default function AdminPanel() {
       <div className="admin-members-card"><div className="table-scroll"><table className="admin-members-table"><thead><tr><th>MIEMBRO</th><th>ROL</th><th>ESTADO</th><th className="admin-action-heading">ACCESO</th></tr></thead><tbody>
         {users.map(user => <tr key={user.id}>
           <td><div className="admin-member-cell"><span className="admin-avatar">{initials(user.name || user.id)}</span><span className="admin-member-name"><strong>{user.name || "Nombre no disponible"}</strong><code>{user.id}</code></span></div></td>
-          <td><select className="admin-member-role" aria-label={`Rol de ${user.name || user.id}`} value={user.role} disabled={busy} onChange={event => void save({ ...user, role: event.target.value as Role })}><option value="companion">Compañero</option><option value="admin">Administrador</option></select></td>
+          <td>{user.role === "superadmin" ? <span className="admin-member-role">Modo dios</span> : <select className="admin-member-role" aria-label={`Rol de ${user.name || user.id}`} value={user.role} disabled={busy} onChange={event => void save({ ...user, role: event.target.value as Role })}><option value="companion">Compañero</option><option value="admin">Administrador</option></select>}</td>
           <td><span className={`admin-status ${user.active ? "is-active" : "is-disabled"}`}><span/> {user.active ? "Activo" : "Desactivado"}</span></td>
-          <td className="admin-action-cell"><div className="admin-member-actions"><button className="admin-member-action" disabled={busy} onClick={() => { if (user.active && !window.confirm("¿Desactivar el acceso de este usuario?")) return; void save({ ...user, active: !user.active }); }}>{user.active ? "Desactivar" : "Reactivar"}</button><button className="admin-delete" disabled={busy} onClick={() => void removeAccount({ id: user.id, name: user.name || user.id })}>Eliminar</button></div></td>
+          <td className="admin-action-cell">{user.role !== "superadmin" && <div className="admin-member-actions"><button className="admin-member-action" disabled={busy} onClick={() => { if (user.active && !window.confirm("¿Desactivar el acceso de este usuario?")) return; void save({ ...user, active: !user.active }); }}>{user.active ? "Desactivar" : "Reactivar"}</button><button className="admin-delete" disabled={busy} onClick={() => void removeAccount({ id: user.id, name: user.name || user.id })}>Eliminar</button></div>}</td>
         </tr>)}
         {!loading && users.length === 0 && <tr><td colSpan={4} className="admin-members-empty">Todavía no hay usuarios autorizados.</td></tr>}
       </tbody></table></div></div>
       <p className="admin-footnote"><span aria-hidden="true">ⓘ</span> Los cambios de rol se aplican de inmediato. Siempre debe quedar al menos un administrador activo.</p>
-    </section>
+    </section>}
   </main>;
 }

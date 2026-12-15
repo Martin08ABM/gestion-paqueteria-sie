@@ -3,7 +3,7 @@ import { clerkClient } from "@clerk/nextjs/server";
 
 export async function GET() {
   const actor = await authorizedUser();
-  if (!actor || actor.role !== "admin") return Response.json({ error: "Acceso no autorizado." }, { status: 403 });
+  if (!actor || !["admin", "superadmin"].includes(actor.role)) return Response.json({ error: "Acceso no autorizado." }, { status: 403 });
   try {
     const sql = database();
     const users = await sql`SELECT app_users.user_id AS id,
@@ -30,7 +30,7 @@ export async function GET() {
       createdAt: user.createdAt,
     }));
     const clerkNames = await clerkUserNames(users.map(user => user.id));
-    return Response.json({ users: users.map(user => ({
+    return Response.json({ isSuperAdmin: actor.role === "superadmin", users: users.map(user => ({
       id: user.id,
       name: clerkNames.get(user.id) || "Nombre no disponible",
       role: user.role,
@@ -42,15 +42,17 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const actor = await authorizedUser();
-  if (!actor || actor.role !== "admin") return Response.json({ error: "Acceso no autorizado." }, { status: 403 });
+  if (!actor || !["admin", "superadmin"].includes(actor.role)) return Response.json({ error: "Acceso no autorizado." }, { status: 403 });
   let input: unknown;
   try { input = await request.json(); } catch { return Response.json({ error: "Datos no válidos." }, { status: 400 }); }
   if (!input || typeof input !== "object" || Array.isArray(input)) return Response.json({ error: "Datos no válidos." }, { status: 400 });
   const { id, role, active } = input as Record<string, unknown>;
   if (typeof id !== "string" || !id.trim() || id.trim().length > 200 || (role !== "admin" && role !== "companion") || typeof active !== "boolean") return Response.json({ error: "Comprueba el ID, el rol y el estado." }, { status: 400 });
+  if (actor.role === "admin" && (role !== "companion" || !active)) return Response.json({ error: "Solo el modo dios puede cambiar roles o retirar accesos." }, { status: 403 });
   try {
     const sql = database();
     const existing = await sql`SELECT 1 FROM app_users WHERE user_id = ${id.trim()} LIMIT 1`;
+    if (actor.role === "admin" && existing.length) return Response.json({ error: "Solo el modo dios puede modificar usuarios autorizados." }, { status: 403 });
     if (!existing.length) {
       try {
         const client = await clerkClient();
@@ -70,7 +72,7 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   const actor = await authorizedUser();
-  if (!actor || actor.role !== "admin") return Response.json({ error: "Acceso no autorizado." }, { status: 403 });
+  if (!actor || actor.role !== "superadmin") return Response.json({ error: "Solo el modo dios puede eliminar cuentas." }, { status: 403 });
   let input: unknown;
   try { input = await request.json(); } catch { return Response.json({ error: "Datos no válidos." }, { status: 400 }); }
   if (!input || typeof input !== "object" || Array.isArray(input)) return Response.json({ error: "Datos no válidos." }, { status: 400 });

@@ -34,7 +34,7 @@ export async function GET() {
     const rows = await database()`SELECT p.id, p.carrier, p.sender, p.tracking, p.type, p.category, p.reference, p.recipient, p.notes,
       p.registered_by AS "registeredById",
       p.created_at AS date, (p.photo_key IS NOT NULL) AS "hasPhoto",
-      EXISTS (SELECT 1 FROM app_users WHERE user_id = ${userId} AND active = true AND role IN ('admin', 'companion')) AS authorized
+      EXISTS (SELECT 1 FROM app_users WHERE user_id = ${userId} AND active = true AND role IN ('superadmin', 'admin', 'companion')) AS authorized
       FROM (SELECT 1) AS seed
       LEFT JOIN LATERAL (
         SELECT p.id, p.carrier, p.sender, p.tracking, p.type, p.category, p.reference, p.recipient, p.notes,
