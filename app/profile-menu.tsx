@@ -34,7 +34,7 @@ export default function ProfileMenu({ name, email, isAdmin, onPassword }: { name
         <span className="profile-menu-avatar profile-menu-avatar-large" aria-hidden="true">{initial}</span>
         <span className="profile-menu-user-text"><strong>{name || "Usuario"}</strong><small>{email}</small></span>
       </div>
-      <div className="profile-menu-session"><span className="online-dot"/> Sesión iniciada <span>{isAdmin ? "Administrador" : "Compañero"}</span></div>
+      <div className="profile-menu-session"><span className="online-dot"/> Sesión iniciada <span>{isAdmin ? "Administrador" : "Usuario"}</span></div>
       <div className="profile-menu-divider"/>
       <button className="profile-menu-item" role="menuitem" type="button" onClick={() => { setOpen(false); onPassword(); }}><span className="profile-menu-item-icon" aria-hidden="true">♙</span> Cambiar contraseña</button>
       {isAdmin && <Link className="profile-menu-item" role="menuitem" href="/admin" onClick={() => setOpen(false)}><span className="profile-menu-item-icon" aria-hidden="true">⚙</span> Administración</Link>}

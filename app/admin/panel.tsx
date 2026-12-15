@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
-type Role = "superadmin" | "admin" | "companion";
+type Role = "superadmin" | "admin";
 type User = { id: string; name?: string; role: Role; active: boolean };
 type PendingUser = { id: string; name: string; email: string; createdAt: number };
 type UsersResponse = { isSuperAdmin: boolean; users: User[]; pending: PendingUser[] };
@@ -123,7 +123,7 @@ export default function AdminPanel({ isSuperAdmin }: { isSuperAdmin: boolean }) 
 
     <section className="admin-section">
       <header className="admin-section-heading">
-        <div><span className="admin-overline">REVISIÓN DE ACCESOS</span><h2>Solicitudes pendientes</h2><p>Autoriza cuentas nuevas como compañeros.</p></div>
+        <div><span className="admin-overline">REVISIÓN DE ACCESOS</span><h2>Solicitudes pendientes</h2><p>Autoriza cuentas nuevas como administradores.</p></div>
         <span className={`admin-count ${pending.length ? "has-pending" : ""}`}>{pending.length} {pending.length === 1 ? "solicitud" : "solicitudes"}</span>
       </header>
 
@@ -134,7 +134,7 @@ export default function AdminPanel({ isSuperAdmin }: { isSuperAdmin: boolean }) 
             <div className="admin-request-name"><strong>{user.name || "Nombre no disponible"}</strong><span>{user.email || "Sin correo asociado"}</span><code>{user.id}</code></div>
           </div>
           <div className="admin-request-meta"><span className="admin-meta-label">REGISTRO</span><span>{formatCreatedAt(user.createdAt)}</span></div>
-          <div className="admin-request-actions"><button className="admin-approve" disabled={busy} onClick={() => void save({ id: user.id, name: user.name, role: "companion", active: true })}>{busy ? "Guardando…" : "Autorizar compañero"}<span aria-hidden="true">→</span></button>{isSuperAdmin && <button className="admin-delete" disabled={busy} onClick={() => void removeAccount(user)}>Eliminar</button>}</div>
+          <div className="admin-request-actions"><button className="admin-approve" disabled={busy} onClick={() => void save({ id: user.id, name: user.name, role: "admin", active: true })}>{busy ? "Guardando…" : "Autorizar administrador"}<span aria-hidden="true">→</span></button>{isSuperAdmin && <button className="admin-delete" disabled={busy} onClick={() => void removeAccount(user)}>Eliminar</button>}</div>
         </article>)}</div>
           : <div className="admin-empty"><span className="admin-empty-check" aria-hidden="true">✓</span><strong>Todo al día</strong><p>No hay cuentas pendientes de autorización.</p></div>}
     </section>
@@ -147,7 +147,7 @@ export default function AdminPanel({ isSuperAdmin }: { isSuperAdmin: boolean }) 
       <div className="admin-members-card"><div className="table-scroll"><table className="admin-members-table"><thead><tr><th>MIEMBRO</th><th>ROL</th><th>ESTADO</th><th className="admin-action-heading">ACCESO</th></tr></thead><tbody>
         {users.map(user => <tr key={user.id}>
           <td><div className="admin-member-cell"><span className="admin-avatar">{initials(user.name || user.id)}</span><span className="admin-member-name"><strong>{user.name || "Nombre no disponible"}</strong><code>{user.id}</code></span></div></td>
-          <td>{user.role === "superadmin" ? <span className="admin-member-role">Modo dios</span> : <select className="admin-member-role" aria-label={`Rol de ${user.name || user.id}`} value={user.role} disabled={busy} onChange={event => void save({ ...user, role: event.target.value as Role })}><option value="companion">Compañero</option><option value="admin">Administrador</option></select>}</td>
+          <td><span className="admin-member-role">{user.role === "superadmin" ? "Modo dios" : "Administrador"}</span></td>
           <td><span className={`admin-status ${user.active ? "is-active" : "is-disabled"}`}><span/> {user.active ? "Activo" : "Desactivado"}</span></td>
           <td className="admin-action-cell">{user.role !== "superadmin" && <div className="admin-member-actions"><button className="admin-member-action" disabled={busy} onClick={() => { if (user.active && !window.confirm("¿Desactivar el acceso de este usuario?")) return; void save({ ...user, active: !user.active }); }}>{user.active ? "Desactivar" : "Reactivar"}</button><button className="admin-delete" disabled={busy} onClick={() => void removeAccount({ id: user.id, name: user.name || user.id })}>Eliminar</button></div>}</td>
         </tr>)}
