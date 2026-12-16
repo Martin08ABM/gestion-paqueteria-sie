@@ -34,17 +34,18 @@ export async function GET() {
     const rows = await database()`SELECT p.id, p.carrier, p.sender, p.tracking, p.type, p.category, p.reference, p.recipient, p.notes,
       p.registered_by AS "registeredById",
       p.created_at AS date, (p.photo_key IS NOT NULL) AS "hasPhoto",
-      EXISTS (SELECT 1 FROM app_users WHERE user_id = ${userId} AND active = true AND role IN ('superadmin', 'admin')) AS authorized
+      p.deleted_at AS "deletedAt", p.deleted_by AS "deletedById", p.delete_reason AS "deleteReason",
+      EXISTS (SELECT 1 FROM app_users WHERE user_id = ${userId} AND active = true AND role IN ('owner', 'superadmin', 'admin')) AS authorized
       FROM (SELECT 1) AS seed
       LEFT JOIN LATERAL (
         SELECT p.id, p.carrier, p.sender, p.tracking, p.type, p.category, p.reference, p.recipient, p.notes,
-          p.registered_by, p.created_at, p.photo_key
+          p.registered_by, p.created_at, p.photo_key, p.deleted_at, p.deleted_by, p.delete_reason
         FROM packages p
         ORDER BY p.created_at DESC, p.id DESC
       ) p ON true`;
     if (!rows[0]?.authorized) return Response.json({ error: "Acceso no autorizado." }, { status: 401 });
     const packages = rows.filter(row => row.id);
-    const clerkNames = await clerkUserNames(packages.map(row => row.registeredById));
+    const clerkNames = await clerkUserNames(packages.flatMap(row => [row.registeredById, row.deletedById]));
     return Response.json(packages.map(row => ({
       id: row.id,
       carrier: row.carrier,
@@ -58,6 +59,9 @@ export async function GET() {
       registeredBy: clerkNames.get(row.registeredById) || (row.registeredById ? "Usuario" : "Sin usuario asociado"),
       date: row.date,
       hasPhoto: row.hasPhoto,
+      deletedAt: row.deletedAt,
+      deletedBy: row.deletedById ? clerkNames.get(row.deletedById) || "Usuario" : null,
+      deleteReason: row.deleteReason,
     })), { headers: { "Cache-Control": "private, no-store" } });
   } catch { return Response.json({ error: "No se puede acceder a la base de datos. Comprueba la configuración y las migraciones, y vuelve a intentarlo." }, { status: 503 }); }
 }
@@ -96,7 +100,7 @@ export async function POST(request: Request) {
   try {
     const rows = await database()`INSERT INTO packages (id, carrier, sender, tracking, type, category, reference, recipient, notes, registered_by, photo_key)
       VALUES (${id}, ${values.carrier}, ${values.sender}, ${values.tracking}, ${values.type}, ${values.category}, ${values.reference}, ${values.recipient}, ${values.notes}, ${user.id}, ${photoKey})
-      RETURNING id, carrier, sender, tracking, type, category, reference, recipient, notes, created_at AS date, (photo_key IS NOT NULL) AS "hasPhoto"`;
+      RETURNING id, carrier, sender, tracking, type, category, reference, recipient, notes, created_at AS date, (photo_key IS NOT NULL) AS "hasPhoto", NULL::timestamptz AS "deletedAt", NULL::text AS "deletedBy", NULL::text AS "deleteReason"`;
     const names = await clerkUserNames([user.id]);
     return Response.json({ ...rows[0], registeredBy: names.get(user.id) || "Usuario" }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
   } catch {

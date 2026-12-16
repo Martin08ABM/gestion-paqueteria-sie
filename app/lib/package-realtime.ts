@@ -24,7 +24,7 @@ export function sealPackagesQuery(userId: string) {
      FROM packages AS p
      WHERE EXISTS (
        SELECT 1 FROM app_users AS u
-       WHERE u.user_id = $1 AND u.active = true AND u.role IN ('superadmin', 'admin')
+       WHERE u.user_id = $1 AND u.active = true AND u.role IN ('owner', 'superadmin', 'admin')
      )
      ORDER BY p.created_at DESC, p.id DESC`,
     [userId],

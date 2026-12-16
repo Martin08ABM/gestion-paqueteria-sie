@@ -5,16 +5,19 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import PasswordDialog from "./password-dialog";
+import NameDialog from "./name-dialog";
 import ProfileMenu from "./profile-menu";
 import PwaInstallButton from "./pwa-install-button";
 import PackageRealtimeSync from "./package-realtime-sync";
+import DeliverySheetDialog from "./delivery-sheet-dialog";
 
 type Fields = { carrier: string; sender: string; tracking: string; type: string; category: string; reference: string; recipient: string; notes: string };
-type Package = Fields & { id: string; date: string; registeredBy: string | null; hasPhoto: boolean };
+type Package = Fields & { id: string; date: string; registeredBy: string | null; hasPhoto: boolean; deletedAt: string | null; deletedBy: string | null; deleteReason: string | null };
 const emptyFields: Fields = { carrier: "", sender: "", tracking: "", type: "", category: "", reference: "", recipient: "", notes: "" };
 const carriers = ["SEUR", "Correos Express", "Correos", "MRW", "DHL", "UPS", "Otro"];
 const types = ["Caja", "Sobre", "Palé", "Otro"];
 const categories = ["SWAP", "Reparación", "Pedido", "Devolución", "Otra"];
+const deleteReasons = ["Duplicado", "Error de registro", "Registro de prueba", "Cancelación del envío", "Otro"];
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
   const paths: Record<string, ReactNode> = {
     box: <><path d="m21 8-9 5-9-5 9-5 9 5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8M7.5 5.5l9 5"/></>,
@@ -36,6 +39,7 @@ export default function Home({ userId, isAdmin, receivedBy, profileName, profile
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const searchParams = useSearchParams();
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [nameOpen, setNameOpen] = useState(false);
 
   function dismissPassword() {
     setPasswordOpen(false);
@@ -47,6 +51,7 @@ export default function Home({ userId, isAdmin, receivedBy, profileName, profile
   }
 
   const [formOpen, setFormOpen] = useState(false);
+  const [deliverySheetOpen, setDeliverySheetOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [carrier, setCarrier] = useState("");
   const [type, setType] = useState("");
@@ -54,6 +59,9 @@ export default function Home({ userId, isAdmin, receivedBy, profileName, profile
   const [review, setReview] = useState("");
   const [oldCutoff, setOldCutoff] = useState(0);
   const [deleteError, setDeleteError] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
+  const [deleting, setDeleting] = useState(false);
   const [photoPackage, setPhotoPackage] = useState<Package | null>(null);
   const [photoLoadError, setPhotoLoadError] = useState("");
   const [photoName, setPhotoName] = useState("");
@@ -105,13 +113,14 @@ export default function Home({ userId, isAdmin, receivedBy, profileName, profile
   const [notice, setNotice] = useState(false);
   const trackingCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const item of packages) {
+    for (const item of packages.filter(item => !item.deletedAt)) {
       const tracking = item.tracking.trim().toLocaleLowerCase("es");
       counts.set(tracking, (counts.get(tracking) || 0) + 1);
     }
     return counts;
   }, [packages]);
-  const filtered = useMemo(() => packages.filter(p => `${p.sender} ${p.tracking} ${p.carrier} ${p.type} ${p.category} ${p.reference} ${p.recipient} ${p.notes}`.toLocaleLowerCase("es").includes(query.trim().toLocaleLowerCase("es")) && (!carrier || p.carrier === carrier) && (!type || (type === "unidentified" ? !p.type : p.type === type)) && (!category || (category === "unidentified" ? !p.category : p.category === category)) && (!review || (review === "duplicates" ? (trackingCounts.get(p.tracking.trim().toLocaleLowerCase("es")) || 0) > 1 : new Date(p.date).getTime() < oldCutoff))), [packages, query, carrier, type, category, review, oldCutoff, trackingCounts]);
+  const activePackages = useMemo(() => packages.filter(item => !item.deletedAt), [packages]);
+  const filtered = useMemo(() => packages.filter(p => `${p.sender} ${p.tracking} ${p.carrier} ${p.type} ${p.category} ${p.reference} ${p.recipient} ${p.notes} ${p.deleteReason || ""} ${p.deletedBy || ""}`.toLocaleLowerCase("es").includes(query.trim().toLocaleLowerCase("es")) && (!carrier || p.carrier === carrier) && (!type || (type === "unidentified" ? !p.type : p.type === type)) && (!category || (category === "unidentified" ? !p.category : p.category === category)) && (!review || (review === "duplicates" ? (trackingCounts.get(p.tracking.trim().toLocaleLowerCase("es")) || 0) > 1 : new Date(p.date).getTime() < oldCutoff))), [packages, query, carrier, type, category, review, oldCutoff, trackingCounts]);
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (savingRef.current) return;
@@ -137,10 +146,24 @@ export default function Home({ userId, isAdmin, receivedBy, profileName, profile
     editedFields.current.clear(); setFields(emptyFields);
     setFormOpen(false);
   }
-  async function removePackage(id: string) {
-    if (!window.confirm("¿Eliminar este paquete? Esta acción no se puede deshacer.")) return;
+  function removePackage(id: string) {
     setDeleteError("");
-    try { const response = await fetch(`/api/packages/${id}`, { method: "DELETE" }); const result = await response.json(); if (!response.ok) throw new Error(result.error); setPackages(current => current.filter(p => p.id !== id)); } catch (error) { setDeleteError(error instanceof Error ? error.message : "No se ha podido eliminar el paquete."); }
+    setDeleteReason("");
+    setDeleteTarget(id);
+  }
+  async function confirmPackageDeletion() {
+    if (!deleteTarget || !deleteReason || deleting) return;
+    setDeleteError("");
+    setDeleting(true);
+    try {
+      const response = await fetch(`/api/packages/${deleteTarget}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: deleteReason }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se ha podido eliminar el paquete.");
+      setPackages(current => current.map(item => item.id === deleteTarget ? { ...item, deletedAt: result.deletedAt, deletedBy: result.deletedBy, deleteReason: result.deleteReason } : item));
+      setDeleteTarget(null);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : "No se ha podido eliminar el paquete.");
+    } finally { setDeleting(false); }
   }
   function openForm() { setNotice(false); setFormOpen(true); }
   function updateField(name: keyof Fields, value: string) {
@@ -193,23 +216,26 @@ export default function Home({ userId, isAdmin, receivedBy, profileName, profile
       <nav aria-label="Navegación principal"><button className={view === "dashboard" ? "nav-item active" : "nav-item"} aria-label="Panel principal" title="Panel principal" onClick={() => setView("dashboard")}><Icon name="grid" size={18}/><span className="sidebar-text">Panel principal</span></button><button className={view === "history" ? "nav-item active" : "nav-item"} aria-label="Historial" title="Historial" onClick={() => setView("history")}><Icon name="history" size={18}/><span className="sidebar-text">Historial</span></button></nav>
       <div className="sidebar-bottom"><div className="sidebar-note"><span className="note-icon"><Icon name="info" size={17}/></span><div><strong>Gestión de recepción</strong><p>Las fotos se guardan en almacenamiento privado.</p></div></div><div className="profile"><div className="avatar">S</div><div className="sidebar-text"><strong>Equipo SIE</strong><small>Gestión de paquetes</small></div></div></div>
     </aside>
-    <div className="main-area"><header className="topbar"><div className="mobile-brand"><span className="brand-mark"><Icon name="box" size={19}/></span><strong>SIE Paquetes</strong></div><div className="breadcrumb">Gestión de paquetes <span>/</span> <strong>{view === "dashboard" ? "Panel principal" : "Historial"}</strong></div><PwaInstallButton/><PackageRealtimeSync userId={userId} packages={packages} loading={loading} onPackagesChanged={refreshPackages}/><div className="top-right"><span className="online-dot"/><span className="top-right-label">ESPACIO INTERNO</span><ProfileMenu onPassword={() => setPasswordOpen(true)} name={profileName} email={profileEmail} isAdmin={isAdmin}/></div></header>
-      <main className="content"><div className="demo-banner"><Icon name="info" size={17}/><span>Los registros y las fotos adjuntas se guardan de forma privada.</span></div>
-        <div className="page-heading"><div><div className="eyebrow">RECEPCIÓN DE PAQUETES</div><h1>{view === "dashboard" ? "Panel principal" : "Historial de paquetes"}</h1><p>{view === "dashboard" ? "Toda la actividad de recepción, de un vistazo." : "Consulta y encuentra los paquetes registrados."}</p></div><button className="primary-button" onClick={openForm}><Icon name="plus" size={19}/> Registrar paquete</button></div>
+    <div className="main-area"><header className="topbar"><div className="mobile-brand"><span className="brand-mark"><Icon name="box" size={19}/></span><strong>SIE Paquetes</strong></div><div className="breadcrumb">Gestión de paquetes <span>/</span> <strong>{view === "dashboard" ? "Panel principal" : "Historial"}</strong></div><PwaInstallButton/><PackageRealtimeSync userId={userId} packages={packages} loading={loading} onPackagesChanged={refreshPackages}/><div className="top-right"><span className="online-dot"/><span className="top-right-label">ESPACIO INTERNO</span><ProfileMenu onPassword={() => setPasswordOpen(true)} onEditName={() => setNameOpen(true)} name={profileName} email={profileEmail} isAdmin={isAdmin}/></div></header>
+      <main className="content">
+        <div className="page-heading"><div><div className="eyebrow">RECEPCIÓN DE PAQUETES</div><h1>{view === "dashboard" ? "Panel principal" : "Historial de paquetes"}</h1><p>{view === "dashboard" ? "Toda la actividad de recepción, de un vistazo." : "Consulta y encuentra los paquetes registrados."}</p></div><div className="page-heading-actions"><button className="secondary-button" onClick={() => setDeliverySheetOpen(true)}>Leer hoja de entrega</button><button className="primary-button" onClick={openForm}><Icon name="plus" size={19}/> Registrar paquete</button></div></div>
         {notice && <div className="success-message" role="status"><Icon name="check" size={18}/> Paquete guardado correctamente.<button onClick={() => setNotice(false)} aria-label="Cerrar aviso"><Icon name="close" size={16}/></button></div>}
-        {view === "dashboard" && <><div className="overview"><div><div className="overview-icon"><Icon name="box" size={23}/></div><div><span className="stat-label">PAQUETES REGISTRADOS</span><div className="stat-number">{packages.length.toString().padStart(2, "0")}</div><span className="stat-foot">En la base de datos</span></div></div><div className="overview-decoration"><span></span><span></span><span></span></div></div><div className="section-heading"><div><div className="eyebrow">ACTIVIDAD RECIENTE</div><h2>Últimos paquetes</h2><p>Los registros más recientes aparecen aquí.</p></div><button className="text-button" onClick={() => setView("history")}>Ver historial completo <Icon name="arrow" size={17}/></button></div></>}
+        {view === "dashboard" && <><div className="overview"><div><div className="overview-icon"><Icon name="box" size={23}/></div><div><span className="stat-label">PAQUETES REGISTRADOS</span><div className="stat-number">{activePackages.length.toString().padStart(2, "0")}</div><span className="stat-foot">En la base de datos</span></div></div><div className="overview-decoration"><span></span><span></span><span></span></div></div><div className="section-heading"><div><div className="eyebrow">ACTIVIDAD RECIENTE</div><h2>Últimos paquetes</h2><p>Los registros más recientes aparecen aquí.</p></div><button className="text-button" onClick={() => setView("history")}>Ver historial completo <Icon name="arrow" size={17}/></button></div></>}
         {view === "history" && <div className="filters"><label className="search-box"><Icon name="search" size={18}/><span className="sr-only">Buscar paquetes</span><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar remitente, referencia, destinatario..." /></label><label><span className="sr-only">Filtrar por transportista</span><select value={carrier} onChange={e => setCarrier(e.target.value)}><option value="">Todos los transportistas</option>{[...new Set([...carriers, ...packages.map(p => p.carrier)])].map(c => <option key={c}>{c}</option>)}</select></label><label><span className="sr-only">Filtrar por tipo</span><select value={type} onChange={e => setType(e.target.value)}><option value="">Todos los tipos</option>{types.map(t => <option key={t}>{t}</option>)}<option value="unidentified">Sin identificar</option></select></label><label><span className="sr-only">Filtrar por categoría</span><select value={category} onChange={e => setCategory(e.target.value)}><option value="">Todas las categorías</option>{categories.map(c => <option key={c}>{c}</option>)}<option value="unidentified">Sin identificar</option></select></label><label><span className="sr-only">Revisar registros</span><select value={review} onChange={e => { setReview(e.target.value); setOldCutoff(Date.now() - 90 * 86400000); }}><option value="">Todos los registros</option><option value="duplicates">Posibles duplicados</option><option value="old">Más de 90 días</option></select></label></div>}
         {deleteError && <p className="analysis-message analysis-error" role="alert">{deleteError}</p>}
         {loadError && <div className="analysis-message analysis-error" role="alert">{loadError} <button className="text-button" onClick={() => { setLoading(true); setLoadError(""); void loadPackages(); }}>Reintentar carga</button></div>}
         {loading && <p className="analysis-message" role="status">Cargando paquetes…</p>}
-        {!loading && !loadError && <div className="table-card"><div className="table-top"><div><span className="list-title">{view === "dashboard" ? "Registros recientes" : "Todos los registros"}</span><span className="count-badge">{view === "dashboard" ? Math.min(packages.length, 5) : filtered.length}</span></div><span className="table-caption">Ordenados por fecha de registro</span></div><div className="table-scroll"><table><thead><tr><th>REMITENTE</th><th>TRANSPORTISTA</th><th>Nº DE SEGUIMIENTO</th><th>TIPO DE BULTO</th><th>CATEGORÍA</th><th>REFERENCIA</th><th>DESTINATARIO</th><th>OBSERVACIONES</th><th>FOTO</th><th>RECIBIDO POR</th><th>FECHA DE REGISTRO</th>{isAdmin && <th>ACCIONES</th>}</tr></thead><tbody>{(view === "dashboard" ? packages.slice(0, 5) : filtered).map(p => <tr key={p.id} className="package-row" onClick={event => { if (event.target instanceof Element && event.target.closest("a, button")) return; router.push(`/paquetes/${p.id}`); }}><td><div className="sender-cell"><span className="package-icon"><Icon name="box" size={18}/></span><Link className="package-detail-link" href={`/paquetes/${p.id}`} aria-label={`Abrir detalle de ${p.sender}, seguimiento ${p.tracking}`}><strong>{p.sender}</strong><span>Ver detalle</span></Link></div></td><td>{p.carrier}</td><td className="tracking">{p.tracking}</td><td><span className="type-badge">{p.type || "Sin identificar"}</span></td><td>{p.category || "Sin identificar"}</td><td>{p.reference || "—"}</td><td>{p.recipient || "—"}</td><td className="notes-cell">{p.notes || "—"}</td><td>{p.hasPhoto ? <button className="secondary-button" onClick={() => { setPhotoLoadError(""); setPhotoPackage(p); }}>Ver etiqueta</button> : "—"}</td><td>{p.registeredBy || "Sin usuario asociado"}</td><td className="date-cell">{formatDate(p.date)}</td>{isAdmin && <td><button className="secondary-button" onClick={() => void removePackage(p.id)}>Eliminar</button></td>}</tr>)}</tbody></table></div>{view === "history" && filtered.length === 0 && <div className="empty-state">No hay paquetes que coincidan con los filtros.</div>}<div className="table-footer">{view === "dashboard" ? "Mostrando los últimos registros" : `${filtered.length} ${filtered.length === 1 ? "resultado" : "resultados"}`}</div></div>}
+        {!loading && !loadError && <div className="table-card"><div className="table-top"><div><span className="list-title">{view === "dashboard" ? "Registros recientes" : "Todos los registros"}</span><span className="count-badge">{view === "dashboard" ? Math.min(activePackages.length, 5) : filtered.length}</span></div><span className="table-caption">Ordenados por fecha de registro</span></div><div className="table-scroll"><table><thead><tr><th>FECHA DE REGISTRO</th><th>REMITENTE</th><th>TRANSPORTISTA</th><th>Nº DE SEGUIMIENTO</th><th>TIPO DE BULTO</th><th>CATEGORÍA</th><th>REFERENCIA</th><th>DESTINATARIO</th><th>OBSERVACIONES</th><th>FOTO</th><th>RECIBIDO POR</th>{view === "history" && <><th>ESTADO</th><th>MOTIVO DE ELIMINACIÓN</th><th>ELIMINADO POR</th></>}{isAdmin && <th>ACCIONES</th>}</tr></thead><tbody>{(view === "dashboard" ? activePackages.slice(0, 5) : filtered).map(p => <tr key={p.id} className={p.deletedAt ? "package-row deleted-package" : "package-row"} onClick={event => { if (event.target instanceof Element && event.target.closest("a, button")) return; router.push(`/paquetes/${p.id}`); }}><td className="date-cell">{formatDate(p.date)}</td><td><div className="sender-cell"><span className="package-icon"><Icon name="box" size={18}/></span><Link className="package-detail-link" href={`/paquetes/${p.id}`} aria-label={`Abrir detalle de ${p.sender}, seguimiento ${p.tracking}`}><strong>{p.sender}</strong><span>Ver detalle</span></Link></div></td><td>{p.carrier}</td><td className="tracking">{p.tracking}</td><td><span className="type-badge">{p.type || "Sin identificar"}</span></td><td>{p.category || "Sin identificar"}</td><td>{p.reference || "—"}</td><td>{p.recipient || "—"}</td><td className="notes-cell">{p.notes || "—"}</td><td>{p.hasPhoto ? <button className="secondary-button" onClick={() => { setPhotoLoadError(""); setPhotoPackage(p); }}>Ver etiqueta</button> : "—"}</td><td>{p.registeredBy || "Sin usuario asociado"}</td>{view === "history" && <><td>{p.deletedAt ? <><span className="deleted-badge">Eliminado</span><small className="deleted-date">{formatDate(p.deletedAt)}</small></> : <span className="active-badge">Activo</span>}</td><td>{p.deleteReason || "—"}</td><td>{p.deletedBy || "—"}</td></>}{isAdmin && <td>{!p.deletedAt && <button className="secondary-button" onClick={() => removePackage(p.id)}>Eliminar</button>}</td>}</tr>)}</tbody></table></div>{view === "history" && filtered.length === 0 && <div className="empty-state">No hay paquetes que coincidan con los filtros.</div>}<div className="table-footer">{view === "dashboard" ? "Mostrando los últimos registros" : `${filtered.length} ${filtered.length === 1 ? "resultado" : "resultados"}`}</div></div>}
         <footer>Gestión de paquetes <span>·</span> SIE <span className="footer-right">USO INTERNO</span></footer>
       </main>
       <nav className="mobile-nav" aria-label="Navegación móvil"><button className={view === "dashboard" ? "selected" : ""} onClick={() => setView("dashboard")}><Icon name="grid"/>Panel</button><button onClick={openForm}><span className="mobile-add"><Icon name="plus"/></span>Registrar</button><button className={view === "history" ? "selected" : ""} onClick={() => setView("history")}><Icon name="history"/>Historial</button></nav>
     </div>
+    {deleteTarget && <div className="modal-backdrop" onClick={() => { if (!deleting) setDeleteTarget(null); }}><section className="modal delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-title" onClick={event => event.stopPropagation()}><div className="modal-heading"><div><div className="eyebrow">HISTORIAL DE PAQUETES</div><h2 id="delete-title">Eliminar paquete</h2><p>El registro y su etiqueta se conservarán en el historial.</p></div><button className="icon-button" type="button" onClick={() => setDeleteTarget(null)} disabled={deleting} aria-label="Cerrar"><Icon name="close"/></button></div><label className="delete-reason-field">Motivo de eliminación<select value={deleteReason} onChange={event => setDeleteReason(event.target.value)} required><option value="" disabled>Selecciona un motivo</option>{deleteReasons.map(reason => <option key={reason}>{reason}</option>)}</select></label>{deleteError && <p className="analysis-message analysis-error" role="alert">{deleteError}</p>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancelar</button><button className="secondary-button danger-button" type="button" onClick={() => void confirmPackageDeletion()} disabled={!deleteReason || deleting}>{deleting ? "Guardando…" : "Confirmar eliminación"}</button></div></section></div>}
     {(passwordOpen || searchParams.get("account") === "password") && (
       <PasswordDialog onDismiss={dismissPassword} />
     )}
+    {nameOpen && <NameDialog initialName={profileName} onDismiss={() => setNameOpen(false)} onSaved={() => { setNameOpen(false); router.refresh(); }} />}
+    {deliverySheetOpen && <DeliverySheetDialog onClose={() => setDeliverySheetOpen(false)} onCreated={item => { setPackages(current => [item, ...current]); }} />}
     {formOpen && <div className="modal-backdrop" onClick={closeForm}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="form-title" onClick={e => e.stopPropagation()}><div className="modal-heading"><div><div className="eyebrow">NUEVO REGISTRO</div><h2 id="form-title">Registrar paquete</h2><p>Introduce los datos de la recepción.</p></div><button className="icon-button" onClick={closeForm} aria-label="Cerrar formulario"><Icon name="close"/></button></div><form onSubmit={register}><p className="upload-notice">Al seleccionar una imagen, se enviará automáticamente a OpenRouter para analizar la etiqueta.</p><label className="upload-box"><span className="upload-icon"><Icon name="camera" size={22}/></span><strong>{photoName || "Añadir foto de la etiqueta"}</strong><span>Haz una foto o selecciona una imagen <em>· Opcional · Máximo 5 MB</em></span><input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" capture="environment" onChange={e => selectPhoto(e.target.files?.[0] || null)}/></label>
     <div className="analysis-actions">{photoFile && <button className="secondary-button" type="button" onClick={() => { if (fileInput.current) fileInput.current.value = ""; selectPhoto(null); }}>Eliminar imagen</button>}{analysisError && photoFile && <button className="secondary-button" type="button" onClick={() => void analyzeLabel(photoFile)}>Reintentar análisis</button>}</div>
     {analyzing && <p className="analysis-message" role="status">Analizando etiqueta… Puedes seguir completando el formulario.</p>}
@@ -218,8 +244,8 @@ export default function Home({ userId, isAdmin, receivedBy, profileName, profile
     <div className="form-grid"><label>Transportista <span>*</span><select name="carrier" required value={fields.carrier} onChange={e => updateField("carrier", e.target.value)}><option value="" disabled>Selecciona un transportista</option>{fields.carrier && !carriers.includes(fields.carrier) && <option value={fields.carrier}>{fields.carrier}</option>}{carriers.map(c => <option key={c}>{c}</option>)}</select></label>
     <label>Remitente <span>*</span><input name="sender" required placeholder="Nombre del remitente" value={fields.sender} onChange={e => updateField("sender", e.target.value)}/></label>
     <label>Número de seguimiento <span>*</span><input name="tracking" required placeholder="Ej. 123456789" value={fields.tracking} onChange={e => updateField("tracking", e.target.value)}/></label>
-    <label>Tipo de bulto<select name="type" value={fields.type} onChange={e => updateField("type", e.target.value)}><option value="">Sin identificar</option>{types.map(t => <option key={t}>{t}</option>)}</select></label>
-    <label>Categoría del paquete<select name="category" value={fields.category} onChange={e => updateField("category", e.target.value)}><option value="">Sin identificar</option>{categories.map(c => <option key={c}>{c}</option>)}</select></label>
+    <label>Tipo de bulto <span>*</span><select name="type" required value={fields.type} onChange={e => updateField("type", e.target.value)}><option value="" disabled>Selecciona un tipo de bulto</option>{types.map(t => <option key={t}>{t}</option>)}</select></label>
+    <label>Categoría del paquete <span>*</span><select name="category" required value={fields.category} onChange={e => updateField("category", e.target.value)}><option value="" disabled>Selecciona una categoría</option>{categories.map(c => <option key={c}>{c}</option>)}</select></label>
     <label>Referencia del envío o pedido<input name="reference" value={fields.reference} onChange={e => updateField("reference", e.target.value)} /></label>
     <label>Destinatario (según etiqueta)<input name="recipient" value={fields.recipient} onChange={e => updateField("recipient", e.target.value)} /></label>
     <label>Recibido por<input value={receivedBy} readOnly aria-readonly="true" /></label>
