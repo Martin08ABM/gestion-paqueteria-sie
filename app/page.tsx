@@ -14,7 +14,7 @@ async function ProtectedHome() {
   const profile = await currentUser();
   const email = profile?.primaryEmailAddress?.emailAddress || "";
   const name = profile?.fullName?.trim() || profile?.username?.trim() || email || "Usuario";
-  return <Dashboard userId={user.id} isAdmin={user.role === "admin" || user.role === "superadmin"} receivedBy={name} profileName={name} profileEmail={email} />;
+  return <Dashboard userId={user.id} isAdmin={user.role === "admin" || user.role === "superadmin" || user.role === "owner"} receivedBy={name} profileName={name} profileEmail={email} />;
 }
 
 export default function Home() {

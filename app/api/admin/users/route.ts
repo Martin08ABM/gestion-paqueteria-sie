@@ -3,7 +3,7 @@ import { clerkClient } from "@clerk/nextjs/server";
 
 export async function GET() {
   const actor = await authorizedUser();
-  if (!actor || !["admin", "superadmin"].includes(actor.role)) return Response.json({ error: "Acceso no autorizado." }, { status: 403 });
+  if (!actor || !["admin", "superadmin", "owner"].includes(actor.role)) return Response.json({ error: "Acceso no autorizado." }, { status: 403 });
   try {
     const sql = database();
     const users = await sql`SELECT app_users.user_id AS id,
@@ -30,7 +30,7 @@ export async function GET() {
       createdAt: user.createdAt,
     }));
     const clerkNames = await clerkUserNames(users.map(user => user.id));
-    return Response.json({ isSuperAdmin: actor.role === "superadmin", users: users.map(user => ({
+    return Response.json({ isSuperAdmin: actor.role === "superadmin" || actor.role === "owner", isOwner: actor.role === "owner", users: users.map(user => ({
       id: user.id,
       name: clerkNames.get(user.id) || "Nombre no disponible",
       role: user.role,
@@ -42,17 +42,17 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const actor = await authorizedUser();
-  if (!actor || !["admin", "superadmin"].includes(actor.role)) return Response.json({ error: "Acceso no autorizado." }, { status: 403 });
+  if (!actor || !["admin", "superadmin", "owner"].includes(actor.role)) return Response.json({ error: "Acceso no autorizado." }, { status: 403 });
   let input: unknown;
   try { input = await request.json(); } catch { return Response.json({ error: "Datos no válidos." }, { status: 400 }); }
   if (!input || typeof input !== "object" || Array.isArray(input)) return Response.json({ error: "Datos no válidos." }, { status: 400 });
   const { id, role, active } = input as Record<string, unknown>;
-  if (typeof id !== "string" || !id.trim() || id.trim().length > 200 || role !== "admin" || typeof active !== "boolean") return Response.json({ error: "Comprueba el ID, el rol y el estado." }, { status: 400 });
-  if (actor.role === "admin" && !active) return Response.json({ error: "Solo el modo dios puede retirar accesos." }, { status: 403 });
+  if (typeof id !== "string" || !id.trim() || id.trim().length > 200 || (role !== "admin" && role !== "superadmin") || typeof active !== "boolean") return Response.json({ error: "Comprueba el ID, el rol y el estado." }, { status: 400 });
+  if (actor.role === "admin" && (!active || role !== "admin")) return Response.json({ error: "Solo el modo dios puede retirar accesos." }, { status: 403 });
   try {
     const sql = database();
     const existing = await sql`SELECT 1 FROM app_users WHERE user_id = ${id.trim()} LIMIT 1`;
-    if (actor.role === "admin" && existing.length) return Response.json({ error: "Solo el modo dios puede modificar usuarios autorizados." }, { status: 403 });
+    if (actor.role !== "owner" && existing.length && actor.role === "admin") return Response.json({ error: "Solo el modo dios puede modificar usuarios autorizados." }, { status: 403 });
     if (!existing.length) {
       try {
         const client = await clerkClient();
@@ -72,7 +72,7 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   const actor = await authorizedUser();
-  if (!actor || actor.role !== "superadmin") return Response.json({ error: "Solo el modo dios puede eliminar cuentas." }, { status: 403 });
+  if (!actor || (actor.role !== "superadmin" && actor.role !== "owner")) return Response.json({ error: "Solo el modo dios puede eliminar cuentas." }, { status: 403 });
   let input: unknown;
   try { input = await request.json(); } catch { return Response.json({ error: "Datos no válidos." }, { status: 400 }); }
   if (!input || typeof input !== "object" || Array.isArray(input)) return Response.json({ error: "Datos no válidos." }, { status: 400 });
@@ -85,7 +85,7 @@ export async function DELETE(request: Request) {
   } catch (error) {
     if (error instanceof Error && error.message.includes("last_admin")) return Response.json({ error: "No puedes eliminar al último administrador activo." }, { status: 409 });
     if (error instanceof Error && error.message.includes("not_authorized")) return Response.json({ error: "Ya no tienes permisos para realizar esta operación." }, { status: 403 });
-    return Response.json({ error: "No se ha podido retirar el acceso del usuario. Comprueba que la migración 005 está aplicada." }, { status: 503 });
+    return Response.json({ error: "No se ha podido retirar el acceso del usuario. Comprueba que las migraciones 005 y 008 están aplicadas." }, { status: 503 });
   }
 
   try {

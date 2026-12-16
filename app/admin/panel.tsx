@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
-type Role = "superadmin" | "admin";
+type Role = "owner" | "superadmin" | "admin";
 type User = { id: string; name?: string; role: Role; active: boolean };
 type PendingUser = { id: string; name: string; email: string; createdAt: number };
-type UsersResponse = { isSuperAdmin: boolean; users: User[]; pending: PendingUser[] };
+type UsersResponse = { isSuperAdmin: boolean; isOwner: boolean; users: User[]; pending: PendingUser[] };
 
 async function getUsers(): Promise<UsersResponse> {
   const response = await fetch("/api/admin/users", { cache: "no-store" });
@@ -22,7 +22,7 @@ function formatCreatedAt(timestamp: number) {
   return new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short", year: "numeric" }).format(new Date(timestamp));
 }
 
-export default function AdminPanel({ isSuperAdmin }: { isSuperAdmin: boolean }) {
+export default function AdminPanel({ isSuperAdmin, isOwner }: { isSuperAdmin: boolean; isOwner: boolean }) {
   const [users, setUsers] = useState<User[]>([]);
   const [pending, setPending] = useState<PendingUser[]>([]);
   const [error, setError] = useState("");
@@ -147,13 +147,13 @@ export default function AdminPanel({ isSuperAdmin }: { isSuperAdmin: boolean }) 
       <div className="admin-members-card"><div className="table-scroll"><table className="admin-members-table"><thead><tr><th>MIEMBRO</th><th>ROL</th><th>ESTADO</th><th className="admin-action-heading">ACCESO</th></tr></thead><tbody>
         {users.map(user => <tr key={user.id}>
           <td><div className="admin-member-cell"><span className="admin-avatar">{initials(user.name || user.id)}</span><span className="admin-member-name"><strong>{user.name || "Nombre no disponible"}</strong><code>{user.id}</code></span></div></td>
-          <td><span className="admin-member-role">{user.role === "superadmin" ? "Modo dios" : "Administrador"}</span></td>
+          <td>{user.role === "owner" ? <span className="admin-member-role">Propietario</span> : isOwner ? <select className="admin-member-role" aria-label={`Rol de ${user.name || user.id}`} value={user.role} disabled={busy} onChange={event => void save({ ...user, role: event.target.value as Role })}><option value="admin">Administrador</option><option value="superadmin">Modo dios</option></select> : <span className="admin-member-role">{user.role === "superadmin" ? "Modo dios" : "Administrador"}</span>}</td>
           <td><span className={`admin-status ${user.active ? "is-active" : "is-disabled"}`}><span/> {user.active ? "Activo" : "Desactivado"}</span></td>
-          <td className="admin-action-cell">{user.role !== "superadmin" && <div className="admin-member-actions"><button className="admin-member-action" disabled={busy} onClick={() => { if (user.active && !window.confirm("¿Desactivar el acceso de este usuario?")) return; void save({ ...user, active: !user.active }); }}>{user.active ? "Desactivar" : "Reactivar"}</button><button className="admin-delete" disabled={busy} onClick={() => void removeAccount({ id: user.id, name: user.name || user.id })}>Eliminar</button></div>}</td>
+          <td className="admin-action-cell">{user.role !== "owner" && (user.role !== "superadmin" || isOwner) && <div className="admin-member-actions"><button className="admin-member-action" disabled={busy} onClick={() => { if (user.active && !window.confirm("¿Desactivar el acceso de este usuario?")) return; void save({ ...user, active: !user.active }); }}>{user.active ? "Desactivar" : "Reactivar"}</button><button className="admin-delete" disabled={busy} onClick={() => void removeAccount({ id: user.id, name: user.name || user.id })}>Eliminar</button></div>}</td>
         </tr>)}
         {!loading && users.length === 0 && <tr><td colSpan={4} className="admin-members-empty">Todavía no hay usuarios autorizados.</td></tr>}
       </tbody></table></div></div>
-      <p className="admin-footnote"><span aria-hidden="true">ⓘ</span> Los cambios de rol se aplican de inmediato. Siempre debe quedar al menos un administrador activo.</p>
+      <p className="admin-footnote"><span aria-hidden="true">ⓘ</span> Los usuarios con modo dios no pueden quitar permisos ni acceso a otras cuentas con modo dios. Solo el propietario puede ascenderlos o descenderlos.</p>
     </section>}
   </main>;
 }
