@@ -3,8 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { notFound, redirect } from "next/navigation";
-import { SignOutButton } from "@clerk/nextjs";
-import { authenticatedUser, clerkUserNames, database } from "../../lib/auth";
+import { authenticatedUser, userNames, database } from "../../lib/auth";
 
 type PackageRecord = {
   id: string;
@@ -57,7 +56,7 @@ async function ProtectedPackageDetail({ params }: { params: Promise<{ id: string
       WHERE p.id = ${id} LIMIT 1`;
     const row = rows[0] as Omit<PackageRecord, "registeredBy" | "deletedBy"> | undefined;
     if (row) {
-      const names = await clerkUserNames([row.registeredById, row.deletedById]);
+      const names = await userNames([row.registeredById, row.deletedById]);
       record = {
         ...row,
         registeredBy: names.get(row.registeredById || "") || (row.registeredById ? "Usuario" : "Sin usuario asociado"),
@@ -65,11 +64,11 @@ async function ProtectedPackageDetail({ params }: { params: Promise<{ id: string
       };
     }
   } catch {
-    return <div className="package-detail-shell"><header className="topbar package-detail-topbar"><Link className="detail-brand" href="/"><span className="brand-mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m21 8-9 5-9-5 9-5 9 5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8M7.5 5.5l9 5"/></svg></span><span><strong>SIE Paquetes</strong><small>GESTIÓN INTERNA</small></span></Link><div className="breadcrumb">Gestión de paquetes <span>/</span> <strong>Detalle</strong></div><div className="top-right"><span className="online-dot"/><span className="top-right-label">ESPACIO INTERNO</span>{(user.role === "admin" || user.role === "superadmin" || user.role === "owner") && <Link className="text-button" href="/admin">Administración</Link>}<SignOutButton redirectUrl="/sign-in"><button className="text-button">Cerrar sesión</button></SignOutButton></div></header><main className="package-detail-page"><Link className="detail-back" href="/">← Volver a los paquetes</Link><section className="detail-card"><h1>No se pudo cargar el paquete</h1><p>Comprueba la conexión e inténtalo de nuevo.</p></section></main></div>;
+    return <div className="package-detail-shell"><header className="topbar package-detail-topbar"><Link className="detail-brand" href="/"><span className="brand-mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m21 8-9 5-9-5 9-5 9 5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8M7.5 5.5l9 5"/></svg></span><span><strong>SIE Paquetes</strong><small>GESTIÓN INTERNA</small></span></Link><div className="breadcrumb">Gestión de paquetes <span>/</span> <strong>Detalle</strong></div><div className="top-right"><span className="online-dot"/><span className="top-right-label">ESPACIO INTERNO</span>{(user.role === "admin" || user.role === "superadmin" || user.role === "owner") && <Link className="text-button" href="/admin">Administración</Link>}<form action="/api/auth/zoho/logout" method="post"><button className="text-button" type="submit">Cerrar sesión</button></form></div></header><main className="package-detail-page"><Link className="detail-back" href="/">← Volver a los paquetes</Link><section className="detail-card"><h1>No se pudo cargar el paquete</h1><p>Comprueba la conexión e inténtalo de nuevo.</p></section></main></div>;
   }
   if (!record) notFound();
 
-  return <div className="package-detail-shell"><header className="topbar package-detail-topbar"><Link className="detail-brand" href="/"><span className="brand-mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m21 8-9 5-9-5 9-5 9 5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8M7.5 5.5l9 5"/></svg></span><span><strong>SIE Paquetes</strong><small>GESTIÓN INTERNA</small></span></Link><div className="breadcrumb">Gestión de paquetes <span>/</span> <strong>Detalle</strong></div><div className="top-right"><span className="online-dot"/><span className="top-right-label">ESPACIO INTERNO</span>{(user.role === "admin" || user.role === "superadmin" || user.role === "owner") && <Link className="text-button" href="/admin">Administración</Link>}<SignOutButton redirectUrl="/sign-in"><button className="text-button">Cerrar sesión</button></SignOutButton></div></header><main className="package-detail-page">
+  return <div className="package-detail-shell"><header className="topbar package-detail-topbar"><Link className="detail-brand" href="/"><span className="brand-mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m21 8-9 5-9-5 9-5 9 5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8M7.5 5.5l9 5"/></svg></span><span><strong>SIE Paquetes</strong><small>GESTIÓN INTERNA</small></span></Link><div className="breadcrumb">Gestión de paquetes <span>/</span> <strong>Detalle</strong></div><div className="top-right"><span className="online-dot"/><span className="top-right-label">ESPACIO INTERNO</span>{(user.role === "admin" || user.role === "superadmin" || user.role === "owner") && <Link className="text-button" href="/admin">Administración</Link>}<form action="/api/auth/zoho/logout" method="post"><button className="text-button" type="submit">Cerrar sesión</button></form></div></header><main className="package-detail-page">
     <Link className="detail-back" href="/">← Volver a los paquetes</Link>
     <div className="detail-heading"><div><div className="eyebrow">DETALLE DEL PAQUETE</div><h1>{record.sender}</h1><p>Seguimiento <strong>{record.tracking}</strong></p></div><div className="detail-heading-badges"><span className="type-badge">{record.type || "Tipo sin identificar"}</span><span className={record.deletedAt ? "deleted-badge" : "active-badge"}>{record.deletedAt ? "Eliminado" : "Activo"}</span></div></div>
     <section className="detail-card" aria-labelledby="package-data-title">

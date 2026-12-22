@@ -2,8 +2,11 @@ import { authorizedUser } from "../../../lib/auth";
 import { sealPackagesQuery } from "../../../lib/package-realtime";
 
 export async function POST(request: Request) {
+  const expectedOrigin = typeof process !== "undefined" && process.env.ZOHO_HOSTED_ENABLE === "1" ? process.env.ZOHO_HOSTED_ORIGIN : new URL(request.url).origin;
+  if (request.headers.get("origin") !== expectedOrigin) return Response.json({ error: "Origen no permitido." }, { status: 403 });
   const user = await authorizedUser();
   if (!user) return Response.json({ error: "Acceso no autorizado." }, { status: 401 });
+  if (process.env.ZOHO_USE_TEST_LOGIN === "1") return Response.json({ error: "Realtime no está habilitado en esta prueba." }, { status: 503 });
 
   let expectedUserId: unknown;
   try {

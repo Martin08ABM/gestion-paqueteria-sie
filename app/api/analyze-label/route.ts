@@ -1,29 +1,23 @@
 import { authorizedUser } from "../../lib/auth";
+import { analysisQuotaError } from "../../lib/analysis-rate-limit";
 import { readLabelImage, UploadTooLargeError } from "./upload.mjs";
+import { analyzeZiaImage, ziaErrorResponse } from "../../lib/zia-analysis.mjs";
 
-const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQUESTS = 5;
-const requestsByUser = new Map<string, { count: number; resetAt: number }>();
 
 function error(message: string, status: number) {
   return Response.json({ error: message }, { status });
 }
 
 export async function POST(request: Request) {
-  const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin) return error("Origen no permitido.", 403);
+  const expectedOrigin = typeof process !== "undefined" && process.env.ZOHO_HOSTED_ENABLE === "1" ? process.env.ZOHO_HOSTED_ORIGIN : new URL(request.url).origin;
+  if (request.headers.get("origin") !== expectedOrigin) return error("Origen no permitido.", 403);
 
   const user = await authorizedUser();
   if (!user) return error("Acceso no autorizado.", 401);
+  if (process.env.ZOHO_USE_TEST_LOGIN === "1") return Response.json({ error: "El análisis no está habilitado en esta prueba." }, { status: 503 });
 
-  const now = Date.now();
-  for (const [userId, entry] of requestsByUser) if (entry.resetAt <= now) requestsByUser.delete(userId);
-  const rate = requestsByUser.get(user.id);
-  if (rate && rate.resetAt > now && rate.count >= RATE_LIMIT_MAX_REQUESTS) {
-    return error("Has alcanzado el límite de análisis. Inténtalo dentro de un minuto.", 429);
-  }
-  if (rate && rate.resetAt > now) rate.count += 1;
-  else requestsByUser.set(user.id, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+  const quotaError = await analysisQuotaError(user.id);
+  if (quotaError) return quotaError;
 
   let image: File;
   try {
@@ -31,6 +25,16 @@ export async function POST(request: Request) {
   } catch (cause) {
     if (cause instanceof UploadTooLargeError) return error(cause.message, 413);
     return error(cause instanceof Error ? cause.message : "No se ha podido leer la imagen. Selecciona otra foto.", 400);
+  }
+
+  if (process.env.ANALYSIS_PROVIDER && !["zia", "openrouter"].includes(process.env.ANALYSIS_PROVIDER)) return error("El proveedor de análisis no está configurado correctamente.", 503);
+  if (process.env.ANALYSIS_PROVIDER === "zia") {
+    try {
+      return Response.json(await analyzeZiaImage(image, "label"), { headers: { "Cache-Control": "private, no-store" } });
+    } catch (cause) {
+      const failure = ziaErrorResponse(cause);
+      return error(failure.message, failure.status);
+    }
   }
 
   const key = process.env.OPENROUTER_API_KEY;

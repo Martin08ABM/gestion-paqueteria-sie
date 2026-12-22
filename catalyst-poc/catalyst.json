@@ -1,0 +1,9 @@
+{
+  "functions": {
+    "targets": [
+      "paquetes_zoho_poc"
+    ],
+    "ignore": [],
+    "source": "functions"
+  }
+}

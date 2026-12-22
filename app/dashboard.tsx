@@ -3,9 +3,7 @@
 import { useMemo, useState, useRef, useEffect, useCallback, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import PasswordDialog from "./password-dialog";
-import NameDialog from "./name-dialog";
+import { useRouter } from "next/navigation";
 import ProfileMenu from "./profile-menu";
 import PwaInstallButton from "./pwa-install-button";
 import PackageRealtimeSync from "./package-realtime-sync";
@@ -32,24 +30,11 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
 }
 function formatDate(value: string) { return new Intl.DateTimeFormat("es-ES", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value)).replace(",", " ·"); }
 
-export default function Home({ userId, isAdmin, receivedBy, profileName, profileEmail }: { userId: string; isAdmin: boolean; receivedBy: string; profileName: string; profileEmail: string }) {
+export default function Home({ userId, isAdmin, receivedBy, profileName, profileEmail, zohoTest = false }: { userId: string; isAdmin: boolean; receivedBy: string; profileName: string; profileEmail: string; zohoTest?: boolean }) {
   const router = useRouter();
   const [packages, setPackages] = useState<Package[]>([]);
   const [view, setView] = useState<"dashboard" | "history">("dashboard");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const searchParams = useSearchParams();
-  const [passwordOpen, setPasswordOpen] = useState(false);
-  const [nameOpen, setNameOpen] = useState(false);
-
-  function dismissPassword() {
-    setPasswordOpen(false);
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("account") === "password") {
-      url.searchParams.delete("account");
-      window.history.replaceState(null, "", url);
-    }
-  }
-
   const [formOpen, setFormOpen] = useState(false);
   const [deliverySheetOpen, setDeliverySheetOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -199,7 +184,7 @@ export default function Home({ userId, isAdmin, receivedBy, profileName, profile
         }
         return next;
       });
-      setAnalysisMessage("Análisis terminado. Revisa los datos y completa los campos que falten.");
+      setAnalysisMessage(typeof result.notice === "string" ? result.notice : "Análisis terminado. Revisa los datos y completa los campos que falten.");
     } catch (error) {
       if (analysisRequest.current !== controller || controller.signal.aborted) return;
       setAnalysisError(true);
@@ -216,7 +201,7 @@ export default function Home({ userId, isAdmin, receivedBy, profileName, profile
       <nav aria-label="Navegación principal"><button className={view === "dashboard" ? "nav-item active" : "nav-item"} aria-label="Panel principal" title="Panel principal" onClick={() => setView("dashboard")}><Icon name="grid" size={18}/><span className="sidebar-text">Panel principal</span></button><button className={view === "history" ? "nav-item active" : "nav-item"} aria-label="Historial" title="Historial" onClick={() => setView("history")}><Icon name="history" size={18}/><span className="sidebar-text">Historial</span></button></nav>
       <div className="sidebar-bottom"><div className="sidebar-note"><span className="note-icon"><Icon name="info" size={17}/></span><div><strong>Gestión de recepción</strong><p>Las fotos se guardan en almacenamiento privado.</p></div></div><div className="profile"><div className="avatar">S</div><div className="sidebar-text"><strong>Equipo SIE</strong><small>Gestión de paquetes</small></div></div></div>
     </aside>
-    <div className="main-area"><header className="topbar"><div className="mobile-brand"><span className="brand-mark"><Icon name="box" size={19}/></span><strong>SIE Paquetes</strong></div><div className="breadcrumb">Gestión de paquetes <span>/</span> <strong>{view === "dashboard" ? "Panel principal" : "Historial"}</strong></div><PwaInstallButton/><PackageRealtimeSync userId={userId} packages={packages} loading={loading} onPackagesChanged={refreshPackages}/><div className="top-right"><span className="online-dot"/><span className="top-right-label">ESPACIO INTERNO</span><ProfileMenu onPassword={() => setPasswordOpen(true)} onEditName={() => setNameOpen(true)} name={profileName} email={profileEmail} isAdmin={isAdmin}/></div></header>
+    <div className="main-area"><header className="topbar"><div className="mobile-brand"><span className="brand-mark"><Icon name="box" size={19}/></span><strong>SIE Paquetes</strong></div><div className="breadcrumb">Gestión de paquetes <span>/</span> <strong>{view === "dashboard" ? "Panel principal" : "Historial"}</strong></div><PwaInstallButton/>{!zohoTest && <PackageRealtimeSync userId={userId} packages={packages} loading={loading} onPackagesChanged={refreshPackages}/>}<div className="top-right"><span className="online-dot"/><span className="top-right-label">ESPACIO INTERNO</span><ProfileMenu name={profileName} email={profileEmail} isAdmin={isAdmin}/></div></header>
       <main className="content">
         <div className="page-heading"><div><div className="eyebrow">RECEPCIÓN DE PAQUETES</div><h1>{view === "dashboard" ? "Panel principal" : "Historial de paquetes"}</h1><p>{view === "dashboard" ? "Toda la actividad de recepción, de un vistazo." : "Consulta y encuentra los paquetes registrados."}</p></div><div className="page-heading-actions"><button className="secondary-button" onClick={() => setDeliverySheetOpen(true)}>Leer hoja de entrega</button><button className="primary-button" onClick={openForm}><Icon name="plus" size={19}/> Registrar paquete</button></div></div>
         {notice && <div className="success-message" role="status"><Icon name="check" size={18}/> Paquete guardado correctamente.<button onClick={() => setNotice(false)} aria-label="Cerrar aviso"><Icon name="close" size={16}/></button></div>}
@@ -231,10 +216,6 @@ export default function Home({ userId, isAdmin, receivedBy, profileName, profile
       <nav className="mobile-nav" aria-label="Navegación móvil"><button className={view === "dashboard" ? "selected" : ""} onClick={() => setView("dashboard")}><Icon name="grid"/>Panel</button><button onClick={openForm}><span className="mobile-add"><Icon name="plus"/></span>Registrar</button><button className={view === "history" ? "selected" : ""} onClick={() => setView("history")}><Icon name="history"/>Historial</button></nav>
     </div>
     {deleteTarget && <div className="modal-backdrop" onClick={() => { if (!deleting) setDeleteTarget(null); }}><section className="modal delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-title" onClick={event => event.stopPropagation()}><div className="modal-heading"><div><div className="eyebrow">HISTORIAL DE PAQUETES</div><h2 id="delete-title">Eliminar paquete</h2><p>El registro y su etiqueta se conservarán en el historial.</p></div><button className="icon-button" type="button" onClick={() => setDeleteTarget(null)} disabled={deleting} aria-label="Cerrar"><Icon name="close"/></button></div><label className="delete-reason-field">Motivo de eliminación<select value={deleteReason} onChange={event => setDeleteReason(event.target.value)} required><option value="" disabled>Selecciona un motivo</option>{deleteReasons.map(reason => <option key={reason}>{reason}</option>)}</select></label>{deleteError && <p className="analysis-message analysis-error" role="alert">{deleteError}</p>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancelar</button><button className="secondary-button danger-button" type="button" onClick={() => void confirmPackageDeletion()} disabled={!deleteReason || deleting}>{deleting ? "Guardando…" : "Confirmar eliminación"}</button></div></section></div>}
-    {(passwordOpen || searchParams.get("account") === "password") && (
-      <PasswordDialog onDismiss={dismissPassword} />
-    )}
-    {nameOpen && <NameDialog initialName={profileName} onDismiss={() => setNameOpen(false)} onSaved={() => { setNameOpen(false); router.refresh(); }} />}
     {deliverySheetOpen && <DeliverySheetDialog onClose={() => setDeliverySheetOpen(false)} onCreated={item => { setPackages(current => [item, ...current]); }} />}
     {formOpen && <div className="modal-backdrop" onClick={closeForm}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="form-title" onClick={e => e.stopPropagation()}><div className="modal-heading"><div><div className="eyebrow">NUEVO REGISTRO</div><h2 id="form-title">Registrar paquete</h2><p>Introduce los datos de la recepción.</p></div><button className="icon-button" onClick={closeForm} aria-label="Cerrar formulario"><Icon name="close"/></button></div><form onSubmit={register}><p className="upload-notice">Al seleccionar una imagen, se enviará automáticamente a OpenRouter para analizar la etiqueta.</p><label className="upload-box"><span className="upload-icon"><Icon name="camera" size={22}/></span><strong>{photoName || "Añadir foto de la etiqueta"}</strong><span>Haz una foto o selecciona una imagen <em>· Opcional · Máximo 5 MB</em></span><input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" capture="environment" onChange={e => selectPhoto(e.target.files?.[0] || null)}/></label>
     <div className="analysis-actions">{photoFile && <button className="secondary-button" type="button" onClick={() => { if (fileInput.current) fileInput.current.value = ""; selectPhoto(null); }}>Eliminar imagen</button>}{analysisError && photoFile && <button className="secondary-button" type="button" onClick={() => void analyzeLabel(photoFile)}>Reintentar análisis</button>}</div>

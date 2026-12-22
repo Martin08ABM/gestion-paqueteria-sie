@@ -1,0 +1,9 @@
+{
+  "name": "paquetes_zoho_poc",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.js",
+  "dependencies": {
+    "@zcatalyst/auth": "^1.0.0"
+  }
+}
