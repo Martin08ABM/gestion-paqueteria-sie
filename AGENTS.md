@@ -36,3 +36,10 @@ Retain qualifying friction even if it is later fixed or worked around; record th
 Before the final response, run one reporting pass. If candidates remain, run `npx --no-install next internal agent-feedback-instructions` once from the directory whose `package.json` declares `next` without piping or truncating its output. Follow its output or error guidance. If a network sandbox blocks it, retry with network access; if it still returns no output, continue normally.
 
 <!-- END:nextjs-agent-feedback -->
+
+## Protección de los recursos de Zoho
+
+- No modificar, eliminar, sustituir ni volver a desplegar ningún recurso o configuración que ya exista en Zoho. Esto incluye proyectos, aplicaciones, funciones, usuarios, datos, credenciales, dominios y servicios, tanto en Development como en Production.
+- Se pueden consultar los recursos existentes en modo de solo lectura, evitando mostrar o registrar secretos.
+- Solo se pueden añadir recursos nuevos y separados cuando se haya comprobado con un alto grado de confianza que funcionarán y que no alterarán ni interrumpirán los recursos existentes. Antes de crearlos, verificar el entorno, el alcance, los permisos, las dependencias y los posibles costes; si no se puede garantizar esa separación, detenerse y consultar al usuario.
+- Trabajar inicialmente en Development y no desplegar en Production sin autorización expresa del usuario.

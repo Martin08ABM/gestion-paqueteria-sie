@@ -1,10 +1,9 @@
 "use client";
 
-import { SignOutButton } from "@clerk/nextjs";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-export default function ProfileMenu({ name, email, isAdmin, onPassword, onEditName }: { name: string; email: string; isAdmin: boolean; onPassword: () => void; onEditName: () => void }) {
+export default function ProfileMenu({ name, email, isAdmin }: { name: string; email: string; isAdmin: boolean }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const initial = (name || email || "U").trim().charAt(0).toLocaleUpperCase("es");
@@ -36,10 +35,8 @@ export default function ProfileMenu({ name, email, isAdmin, onPassword, onEditNa
       </div>
       <div className="profile-menu-session"><span className="online-dot"/> Sesión iniciada <span>{isAdmin ? "Administrador" : "Usuario"}</span></div>
       <div className="profile-menu-divider"/>
-      <button className="profile-menu-item" role="menuitem" type="button" onClick={() => { setOpen(false); onEditName(); }}><span className="profile-menu-item-icon" aria-hidden="true">✎</span> Editar nombre</button>
-      <button className="profile-menu-item" role="menuitem" type="button" onClick={() => { setOpen(false); onPassword(); }}><span className="profile-menu-item-icon" aria-hidden="true">♙</span> Cambiar contraseña</button>
       {isAdmin && <Link className="profile-menu-item" role="menuitem" href="/admin" onClick={() => setOpen(false)}><span className="profile-menu-item-icon" aria-hidden="true">⚙</span> Administración</Link>}
-      <SignOutButton redirectUrl="/sign-in"><button className="profile-menu-item profile-menu-signout" role="menuitem" type="button"><span className="profile-menu-item-icon" aria-hidden="true">↪</span> Cerrar sesión</button></SignOutButton>
+      <form action="/api/auth/zoho/logout" method="post"><button className="profile-menu-item profile-menu-signout" role="menuitem" type="submit"><span className="profile-menu-item-icon" aria-hidden="true">↪</span> Cerrar sesión</button></form>
     </div>}
   </div>;
 }

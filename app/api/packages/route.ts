@@ -1,8 +1,7 @@
-import { auth as clerkAuth } from "@clerk/nextjs/server";
-import { authorizedUser, clerkUserNames, database } from "../../lib/auth";
+import { authenticatedUser, authorizedUser, userNames, database } from "../../lib/auth";
 import { deletePackagePhoto, uploadPackagePhoto } from "../../lib/object-storage";
 import { randomUUID } from "node:crypto";
-import { getOptionalLabelImage, readBoundedMultipartFormData, UploadTooLargeError } from "../analyze-label/upload.mjs";
+import { getOptionalLabelImage, readBoundedJson, readBoundedMultipartFormData, UploadTooLargeError } from "../analyze-label/upload.mjs";
 
 const types = ["", "Caja", "Sobre", "Palé", "Otro"];
 const categories = ["", "SWAP", "Reparación", "Pedido", "Devolución", "Otra"];
@@ -25,9 +24,7 @@ function validate(input: unknown): { values?: Record<string, string>; error?: st
 }
 
 export async function GET() {
-  let userId: string | null = null;
-  try { ({ userId } = await clerkAuth()); }
-  catch { return Response.json({ error: "Acceso no autorizado." }, { status: 401 }); }
+  const userId = (await authenticatedUser())?.id;
   if (!userId) return Response.json({ error: "Acceso no autorizado." }, { status: 401 });
 
   try {
@@ -45,7 +42,7 @@ export async function GET() {
       ) p ON true`;
     if (!rows[0]?.authorized) return Response.json({ error: "Acceso no autorizado." }, { status: 401 });
     const packages = rows.filter(row => row.id);
-    const clerkNames = await clerkUserNames(packages.flatMap(row => [row.registeredById, row.deletedById]));
+    const namesById = await userNames(packages.flatMap(row => [row.registeredById, row.deletedById]));
     return Response.json(packages.map(row => ({
       id: row.id,
       carrier: row.carrier,
@@ -56,17 +53,21 @@ export async function GET() {
       reference: row.reference,
       recipient: row.recipient,
       notes: row.notes,
-      registeredBy: clerkNames.get(row.registeredById) || (row.registeredById ? "Usuario" : "Sin usuario asociado"),
+      registeredBy: namesById.get(row.registeredById) || (row.registeredById ? "Usuario" : "Sin usuario asociado"),
       date: row.date,
       hasPhoto: row.hasPhoto,
       deletedAt: row.deletedAt,
-      deletedBy: row.deletedById ? clerkNames.get(row.deletedById) || "Usuario" : null,
+      deletedBy: row.deletedById ? namesById.get(row.deletedById) || "Usuario" : null,
       deleteReason: row.deleteReason,
     })), { headers: { "Cache-Control": "private, no-store" } });
   } catch { return Response.json({ error: "No se puede acceder a la base de datos. Comprueba la configuración y las migraciones, y vuelve a intentarlo." }, { status: 503 }); }
 }
 
 export async function POST(request: Request) {
+  const origin = request.headers.get("origin");
+  const expectedOrigin = typeof process !== "undefined" && process.env.ZOHO_HOSTED_ENABLE === "1" ? process.env.ZOHO_HOSTED_ORIGIN : new URL(request.url).origin;
+  if (!origin || origin !== expectedOrigin) return Response.json({ error: "Origen no permitido." }, { status: 403 });
+
   const user = await authorizedUser();
   if (!user) return Response.json({ error: "Acceso no autorizado." }, { status: 401 });
 
@@ -79,8 +80,10 @@ export async function POST(request: Request) {
       if (typeof raw !== "string") return Response.json({ error: "Los datos del paquete no son válidos." }, { status: 400 });
       input = JSON.parse(raw);
       image = getOptionalLabelImage(form);
+    } else if (/^application\/json\s*(?:;|$)/i.test(request.headers.get("content-type") || "")) {
+      input = await readBoundedJson(request);
     } else {
-      input = await request.json();
+      return Response.json({ error: "Tipo de contenido no admitido." }, { status: 415 });
     }
   } catch (cause) {
     if (cause instanceof UploadTooLargeError) return Response.json({ error: cause.message }, { status: 413 });
@@ -88,6 +91,7 @@ export async function POST(request: Request) {
   }
   const { values, error } = validate(input);
   if (!values) return Response.json({ error }, { status: 400 });
+  if (process.env.ZOHO_USE_TEST_LOGIN === "1" && image) return Response.json({ error: "Las fotos aún no están disponibles en la prueba aislada." }, { status: 403 });
 
   const id = randomUUID();
   const extension = image?.type === "image/jpeg" ? "jpg" : image?.type.split("/")[1];
@@ -99,9 +103,17 @@ export async function POST(request: Request) {
 
   try {
     const rows = await database()`INSERT INTO packages (id, carrier, sender, tracking, type, category, reference, recipient, notes, registered_by, photo_key)
-      VALUES (${id}, ${values.carrier}, ${values.sender}, ${values.tracking}, ${values.type}, ${values.category}, ${values.reference}, ${values.recipient}, ${values.notes}, ${user.id}, ${photoKey})
+      SELECT ${id}, ${values.carrier}, ${values.sender}, ${values.tracking}, ${values.type}, ${values.category}, ${values.reference}, ${values.recipient}, ${values.notes}, ${user.id}, ${photoKey}
+      FROM app_users WHERE user_id = ${user.id} AND active = true AND role IN ('owner', 'superadmin', 'admin')
       RETURNING id, carrier, sender, tracking, type, category, reference, recipient, notes, created_at AS date, (photo_key IS NOT NULL) AS "hasPhoto", NULL::timestamptz AS "deletedAt", NULL::text AS "deletedBy", NULL::text AS "deleteReason"`;
-    const names = await clerkUserNames([user.id]);
+    if (!rows.length) {
+      if (photoKey) {
+        try { await deletePackagePhoto(photoKey); }
+        catch { console.error("Package photo cleanup failed after authorization was revoked."); }
+      }
+      return Response.json({ error: "Acceso no autorizado." }, { status: 401 });
+    }
+    const names = await userNames([user.id]);
     return Response.json({ ...rows[0], registeredBy: names.get(user.id) || "Usuario" }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
   } catch {
     let cleanupFailed = false;

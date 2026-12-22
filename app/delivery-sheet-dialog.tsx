@@ -80,7 +80,7 @@ export default function DeliverySheetDialog({ onClose, onCreated }: {
       const rows = Array.isArray(result.packages) ? result.packages as Partial<PackageFields>[] : [];
       if (!rows.length) throw new Error("No se detectaron paquetes. Prueba con otra foto más nítida.");
       setDrafts(rows.map(makeDraft));
-      setMessage(`Se han detectado ${rows.length} ${rows.length === 1 ? "paquete" : "paquetes"}. Revisa los datos antes de guardarlos.`);
+      setMessage(typeof result.notice === "string" ? result.notice : `Se han detectado ${rows.length} ${rows.length === 1 ? "paquete" : "paquetes"}. Revisa los datos antes de guardarlos.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se ha podido analizar la hoja.");
     } finally {

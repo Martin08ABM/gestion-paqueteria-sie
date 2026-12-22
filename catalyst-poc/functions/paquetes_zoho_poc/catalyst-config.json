@@ -1,0 +1,11 @@
+{
+	"deployment": {
+		"name": "paquetes_zoho_poc",
+		"stack": "node20",
+		"type": "advancedio",
+		"env_variables": {}
+	},
+	"execution": {
+		"main": "index.js"
+	}
+}

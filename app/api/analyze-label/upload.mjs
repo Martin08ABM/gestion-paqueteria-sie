@@ -20,6 +20,42 @@ async function cancelBody(body) {
   }
 }
 
+export const MAX_JSON_BODY_BYTES = 32 * 1024;
+
+/** @param {Request} request */
+export async function readBoundedJson(request) {
+  const contentLength = request.headers.get("content-length");
+  if (/^\d+$/.test(contentLength ?? "") && BigInt(contentLength) > BigInt(MAX_JSON_BODY_BYTES)) {
+    await cancelBody(request.body);
+    throw new UploadTooLargeError("Los datos del paquete superan el tamaño máximo permitido.");
+  }
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error("Los datos del paquete no son válidos.");
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_JSON_BODY_BYTES) {
+        try { await reader.cancel(); } catch { /* La conexión puede estar cerrada. */ }
+        throw new UploadTooLargeError("Los datos del paquete superan el tamaño máximo permitido.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
 /** @param {Request} request */
 export async function readBoundedMultipartFormData(request) {
   const contentType = request.headers.get("content-type");

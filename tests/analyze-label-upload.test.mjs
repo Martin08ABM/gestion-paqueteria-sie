@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MAX_IMAGE_BYTES, MAX_REQUEST_BODY_BYTES, readLabelImage, UploadTooLargeError } from "../app/api/analyze-label/upload.mjs";
+import { MAX_IMAGE_BYTES, MAX_JSON_BODY_BYTES, MAX_REQUEST_BODY_BYTES, readBoundedJson, readLabelImage, UploadTooLargeError } from "../app/api/analyze-label/upload.mjs";
+
+test("bounded JSON accepts valid input and rejects oversized streams without trusting Content-Length", async () => {
+  const valid = new Request("http://localhost/api/packages", { method: "POST", body: '{"carrier":"Test"}' });
+  assert.deepEqual(await readBoundedJson(valid), { carrier: "Test" });
+  for (const headers of [{}, { "content-length": "1" }, { "content-length": String(MAX_JSON_BODY_BYTES + 1) }]) {
+    const request = new Request("http://localhost/api/packages", {
+      method: "POST", headers, body: new Uint8Array(MAX_JSON_BODY_BYTES + 1),
+    });
+    await assert.rejects(readBoundedJson(request), UploadTooLargeError);
+  }
+});
 
 function makeFormRequest(file) {
   const form = new FormData();
